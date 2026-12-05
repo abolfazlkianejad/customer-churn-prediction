@@ -44,6 +44,58 @@ class ModelInfoResponse(BaseModel):
     metadata: dict[str, Any]
 
 
+class NumericRange(BaseModel):
+    """Inclusive numeric range for a raw input field."""
+
+    minimum: float
+    maximum: float
+
+
+class SchemaField(BaseModel):
+    """One raw customer input field in the public schema."""
+
+    name: str
+    data_type: Literal["numeric", "categorical", "identifier", "target"]
+    required: bool
+    model_input: bool
+    allowed_values: list[str] | None = None
+    numeric_range: NumericRange | None = None
+    # No safe default is configured in the current source; do not invent one.
+    safe_default: str | float | int | bool | None = None
+
+
+class SchemaResponse(BaseModel):
+    """Read-only raw customer input schema for constructing a prediction form."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    id_column: str
+    target_column: str
+    target_required: bool = False
+    positive_label: str
+    negative_label: str
+    feature_names: list[str]
+    required_fields: list[str]
+    optional_fields: list[str]
+    fields: list[SchemaField]
+    extra_fields_ignored: bool = True
+
+
+class LimitsResponse(BaseModel):
+    """Safe public operational limits for API clients."""
+
+    max_batch_records: int
+    max_request_bytes: int
+    batch_enabled: bool
+    supported_prediction_modes: list[Literal["single", "batch"]]
+
+
+class StatusResponse(BaseModel):
+    """Lightweight liveness response that does not load model artifacts."""
+
+    service: Literal["smartpredict"] = "smartpredict"
+    checked_at: str
+
+
 class ErrorResponse(BaseModel):
     """Uniform error payload for domain failures."""
 

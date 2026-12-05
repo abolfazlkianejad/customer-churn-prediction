@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends
 
@@ -12,9 +12,17 @@ from smartpredict.api.dependencies import ModelArtifacts, get_artifacts
 from smartpredict.api.schemas import (
     BatchPredictionRequest,
     HealthResponse,
+    LimitsResponse,
     ModelInfoResponse,
+    NumericRange,
     PredictionResponse,
+    SchemaField,
+    SchemaResponse,
+    StatusResponse,
 )
+from smartpredict.config.schema import DatasetSpec
+from smartpredict.config.settings import Settings, get_settings
+from smartpredict.data.schema import DatasetSchema
 from smartpredict.models.inference import InferenceResult, predict_from_raw
 
 router = APIRouter()
@@ -61,6 +69,57 @@ def _sanitize_metadata(value: Any, *, key: str = "") -> Any:
     return value
 
 
+def _schema_field(name: str, schema: DatasetSchema) -> SchemaField:
+    """Build one public field without exposing internal training artifacts."""
+    declared_type = schema.declared_type(name)
+    data_type = cast(
+        Literal["numeric", "categorical", "identifier", "target"], declared_type
+    )
+    allowed_values: list[str] | None = None
+    if name == schema.target_column:
+        allowed_values = [schema.positive_label, schema.negative_label]
+    elif name in schema.allowed_categories:
+        allowed_values = list(schema.allowed_categories[name])
+
+    numeric_range: NumericRange | None = None
+    if name in schema.numeric_ranges:
+        lower, upper = schema.numeric_ranges[name]
+        numeric_range = NumericRange(minimum=lower, maximum=upper)
+
+    return SchemaField(
+        name=name,
+        data_type=data_type,
+        required=name != schema.target_column,
+        model_input=declared_type in {"numeric", "categorical"},
+        allowed_values=allowed_values,
+        numeric_range=numeric_range,
+        safe_default=None,
+    )
+
+
+def _schema_response(spec: DatasetSpec) -> SchemaResponse:
+    """Derive a read-only public schema from the loaded dataset contract."""
+    schema = DatasetSchema.from_spec(spec)
+    target = schema.target_column
+    identifier = schema.id_column
+    fields = [_schema_field(name, schema) for name in schema.expected_columns]
+    required_fields = [name for name in schema.expected_columns if name != target]
+    model_inputs = set(schema.numeric_columns) | set(schema.categorical_columns)
+    feature_names = [name for name in schema.expected_columns if name in model_inputs]
+    return SchemaResponse(
+        id_column=identifier,
+        target_column=target,
+        target_required=False,
+        positive_label=schema.positive_label,
+        negative_label=schema.negative_label,
+        feature_names=feature_names,
+        required_fields=required_fields,
+        optional_fields=[target],
+        fields=fields,
+        extra_fields_ignored=True,
+    )
+
+
 def _response(
     result: InferenceResult, customer_ids: list[str]
 ) -> PredictionResponse:
@@ -90,6 +149,31 @@ def health(
         model_loaded=artifacts.model is not None,
         preprocessor_loaded=artifacts.preprocessor is not None,
         model_name=artifacts.selected_model,
+    )
+
+
+@router.get("/schema", response_model=SchemaResponse)
+def input_schema(
+    artifacts: Annotated[ModelArtifacts, Depends(get_artifacts)],
+) -> SchemaResponse:
+    """Return a read-only raw customer input schema for building a form."""
+    return _schema_response(artifacts.spec)
+
+
+@router.get("/limits", response_model=LimitsResponse)
+def runtime_limits(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> LimitsResponse:
+    """Return safe public operational limits without secrets or internal paths."""
+    batch_enabled = settings.max_batch_records > 0
+    modes: list[Literal["single", "batch"]] = ["single"]
+    if batch_enabled:
+        modes.append("batch")
+    return LimitsResponse(
+        max_batch_records=settings.max_batch_records,
+        max_request_bytes=settings.max_request_bytes,
+        batch_enabled=batch_enabled,
+        supported_prediction_modes=modes,
     )
 
 
@@ -143,7 +227,7 @@ def model_info(
     )
 
 
-@router.get("/status", include_in_schema=False)
-def service_status() -> dict[str, str]:
+@router.get("/status", response_model=StatusResponse)
+def service_status() -> StatusResponse:
     """Return a lightweight timestamp without loading model artifacts."""
-    return {"service": "smartpredict", "checked_at": datetime.now(tz=UTC).isoformat()}
+    return StatusResponse(checked_at=datetime.now(tz=UTC).isoformat())
