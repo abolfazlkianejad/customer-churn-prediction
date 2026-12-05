@@ -1,0 +1,5 @@
+# Separate dashboard dependencies; core SmartPredict runtime is not duplicated here.
+streamlit>=1.40,<2.0
+httpx==0.28.1
+pandas>=2.2,<3.0
+pytest>=8.0

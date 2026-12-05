@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from smartpredict.core.paths import ARTIFACTS_DIR, CONFIGS_DIR, PROJECT_ROOT
@@ -39,7 +40,6 @@ class Settings(BaseSettings):
     )
 
     environment: Environment = Environment.DEVELOPMENT
-    debug: bool = False
 
     log_level: str = "INFO"
     log_format: Literal["console", "json"] = "console"
@@ -54,15 +54,21 @@ class Settings(BaseSettings):
     models_dir_override: Path | None = Field(
         default=None, validation_alias="SMARTPREDICT_MODELS_DIR"
     )
-    target_column: str = "Churn"
-    id_column: str = "customerID"
-
-    model_name: str = "churn_xgboost"
-    model_version: str = "v1"
+    reports_dir_override: Path | None = Field(
+        default=None, validation_alias="SMARTPREDICT_REPORTS_DIR"
+    )
 
     api_host: str = "0.0.0.0"
     api_port: int = Field(default=8000, ge=1, le=65535)
     api_prefix: str = "/api/v1"
+    max_request_bytes: int = Field(default=1_000_000, ge=1024)
+    max_batch_records: int = Field(default=1000, ge=1)
+    api_key: str | None = Field(default=None, repr=False)
+    api_key_header: str = "X-API-Key"
+    # Secure by default: requests are rejected unless an API key is configured
+    # or the operator explicitly opts into unauthenticated access. Production
+    # rejects the unauthenticated opt-in outright.
+    allow_unauthenticated: bool = False
     healthcheck_url: str | None = None
     healthcheck_timeout_seconds: float = Field(default=3.0, gt=0, le=60)
 
@@ -105,6 +111,33 @@ class Settings(BaseSettings):
             normalized = f"/{normalized}"
         return normalized.rstrip("/") or "/"
 
+    @field_validator("api_key")
+    @classmethod
+    def validate_api_key(cls, value: str | None) -> str | None:
+        """Reject keys that cannot be compared safely by ``hmac``."""
+        if value is not None and not value.isascii():
+            msg = "SMARTPREDICT_API_KEY must contain only ASCII characters."
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def validate_production_auth(self) -> Settings:
+        """Require an API key whenever the service runs in production."""
+        if self.environment is Environment.PRODUCTION:
+            if not self.api_key:
+                msg = (
+                    "SMARTPREDICT_API_KEY is required when "
+                    "SMARTPREDICT_ENVIRONMENT=production."
+                )
+                raise ValueError(msg)
+            if self.allow_unauthenticated:
+                msg = (
+                    "SMARTPREDICT_ALLOW_UNAUTHENTICATED cannot be true in "
+                    "production."
+                )
+                raise ValueError(msg)
+        return self
+
     @property
     def models_dir(self) -> Path:
         """Directory containing versioned model bundles."""
@@ -121,7 +154,8 @@ class Settings(BaseSettings):
             return self.healthcheck_url
         host = "127.0.0.1" if self.api_host in {"0.0.0.0", "::"} else self.api_host
         prefix = "" if self.api_prefix == "/" else self.api_prefix
-        return f"http://{host}:{self.api_port}{prefix}/health"
+        port = os.environ.get("PORT") or self.api_port
+        return f"http://{host}:{port}{prefix}/health"
 
     @property
     def plots_dir(self) -> Path:
@@ -131,7 +165,7 @@ class Settings(BaseSettings):
     @property
     def reports_dir(self) -> Path:
         """Directory containing evaluation reports."""
-        return self.artifacts_dir / "reports"
+        return self.reports_dir_override or self.artifacts_dir / "reports"
 
     @property
     def explainability_dir(self) -> Path:

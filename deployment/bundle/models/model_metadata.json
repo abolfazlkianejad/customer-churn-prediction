@@ -1,0 +1,393 @@
+{
+  "schema_version": "2.0",
+  "experiment": {
+    "name": "churn-xgboost-baseline",
+    "description": "Baseline binary classifier for IBM Telco customer churn.",
+    "seed": 42
+  },
+  "model": {
+    "selected": "xgboost",
+    "parameters": {
+      "objective": "binary:logistic",
+      "eval_metric": "logloss",
+      "tree_method": "hist",
+      "n_estimators": 200,
+      "max_depth": 4,
+      "learning_rate": 0.05,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "min_child_weight": 3,
+      "reg_lambda": 1.0,
+      "n_jobs": -1
+    },
+    "random_seed": 42,
+    "training_duration_seconds": 0.242541
+  },
+  "selection": {
+    "split": "validation",
+    "primary_metric": "roc_auc",
+    "optimization_direction": "maximize",
+    "validation_metrics": {
+      "accuracy": 0.7982954545454546,
+      "precision": 0.6413502109704642,
+      "recall": 0.5428571428571428,
+      "f1": 0.5880077369439072,
+      "roc_auc": 0.8458923969072164,
+      "average_precision": 0.643088674143404,
+      "brier_score": 0.13591197204013647,
+      "log_loss": 0.4174514551688756
+    }
+  },
+  "dataset": {
+    "name": "ibm_telco_customer_churn",
+    "fingerprint_sha256": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+    "raw_path": "C:\\Users\\BARTARCCC\\Desktop\\Customer Churn Prediction\\data\\raw\\telco_customer_churn.csv",
+    "dimensions": {
+      "rows": 7043,
+      "columns": 21
+    },
+    "target_column": "Churn",
+    "positive_label": "Yes",
+    "negative_label": "No"
+  },
+  "data_sizes": {
+    "train": 4930,
+    "validation": 1056,
+    "test": 1057
+  },
+  "features": {
+    "count": 45,
+    "names": [
+      "SeniorCitizen",
+      "tenure",
+      "MonthlyCharges",
+      "TotalCharges",
+      "gender_Female",
+      "gender_Male",
+      "Partner_No",
+      "Partner_Yes",
+      "Dependents_No",
+      "Dependents_Yes",
+      "PhoneService_No",
+      "PhoneService_Yes",
+      "MultipleLines_No",
+      "MultipleLines_No phone service",
+      "MultipleLines_Yes",
+      "InternetService_DSL",
+      "InternetService_Fiber optic",
+      "InternetService_No",
+      "OnlineSecurity_No",
+      "OnlineSecurity_No internet service",
+      "OnlineSecurity_Yes",
+      "OnlineBackup_No",
+      "OnlineBackup_No internet service",
+      "OnlineBackup_Yes",
+      "DeviceProtection_No",
+      "DeviceProtection_No internet service",
+      "DeviceProtection_Yes",
+      "TechSupport_No",
+      "TechSupport_No internet service",
+      "TechSupport_Yes",
+      "StreamingTV_No",
+      "StreamingTV_No internet service",
+      "StreamingTV_Yes",
+      "StreamingMovies_No",
+      "StreamingMovies_No internet service",
+      "StreamingMovies_Yes",
+      "Contract_Month-to-month",
+      "Contract_One year",
+      "Contract_Two year",
+      "PaperlessBilling_No",
+      "PaperlessBilling_Yes",
+      "PaymentMethod_Bank transfer (automatic)",
+      "PaymentMethod_Credit card (automatic)",
+      "PaymentMethod_Electronic check",
+      "PaymentMethod_Mailed check"
+    ]
+  },
+  "final_test": {
+    "split": "test",
+    "decision_threshold": 0.46,
+    "metrics": {
+      "accuracy": 0.793755912961211,
+      "precision": 0.6307053941908713,
+      "recall": 0.5409252669039146,
+      "f1": 0.5823754789272031,
+      "roc_auc": 0.8376128150566827,
+      "average_precision": 0.6636664290840578,
+      "brier_score": 0.13749238617848691,
+      "log_loss": 0.4237773585430311
+    },
+    "evaluated_at": "2026-11-27T14:46:42.426271+00:00"
+  },
+  "trained_at": "2026-11-24T15:40:24.029844+00:00",
+  "software_versions": {
+    "python": "3.13.4",
+    "smartpredict": "0.1.0",
+    "numpy": "2.3.5",
+    "pandas": "2.3.0",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.5.3",
+    "matplotlib": "3.10.8",
+    "seaborn": "0.13.2",
+    "xgboost": "3.1.2"
+  },
+  "optimization": {
+    "schema_version": "2.0",
+    "generated_at": "2026-11-24T16:14:09.546537+00:00",
+    "experiment": {
+      "name": "churn-xgboost-baseline",
+      "seed": 42,
+      "model_type": "xgboost",
+      "study_name": "churn_xgboost_optuna",
+      "metric": "roc_auc",
+      "configured_direction": "maximize",
+      "objective_direction": "maximize",
+      "duration_seconds": 11.236838,
+      "completed_trials": 12,
+      "failed_trials": 0
+    },
+    "baseline_parameters": {
+      "objective": "binary:logistic",
+      "eval_metric": "logloss",
+      "tree_method": "hist",
+      "n_estimators": 200,
+      "max_depth": 4,
+      "learning_rate": 0.05,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "min_child_weight": 3,
+      "reg_lambda": 1.0,
+      "n_jobs": -1
+    },
+    "optimized_parameters": {
+      "objective": "binary:logistic",
+      "eval_metric": "logloss",
+      "tree_method": "hist",
+      "n_estimators": 400,
+      "max_depth": 3,
+      "learning_rate": 0.019852473435555892,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "min_child_weight": 8,
+      "reg_lambda": 4.5,
+      "n_jobs": -1,
+      "gamma": 0.35000000000000003,
+      "reg_alpha": 0.55
+    },
+    "cross_validation": {
+      "objective_mean": 0.8483459497716254,
+      "objective_std": 0.01183241518435077,
+      "metric": "roc_auc",
+      "metric_mean": 0.8483459497716254,
+      "mean_metrics": {
+        "accuracy": 0.8095334685598378,
+        "precision": 0.6805849100656568,
+        "recall": 0.5336082594834898,
+        "f1": 0.5976807019057659,
+        "roc_auc": 0.8483459497716254,
+        "average_precision": 0.6749166653328427,
+        "brier_score": 0.13330681633922709,
+        "log_loss": 0.41174825765328266
+      },
+      "n_samples": 4930,
+      "folds": [
+        {
+          "fold": 1,
+          "n_fit_rows": 3944,
+          "n_validation_rows": 986,
+          "objective_value": 0.8374289866560971,
+          "raw_metric": 0.8374289866560971,
+          "metrics": {
+            "accuracy": 0.8144016227180527,
+            "precision": 0.7119565217391305,
+            "recall": 0.5019157088122606,
+            "f1": 0.5887640449438202,
+            "roc_auc": 0.8374289866560971,
+            "average_precision": 0.6853826442119754,
+            "brier_score": 0.1352977242049863,
+            "log_loss": 0.4225493489442686
+          },
+          "duration_seconds": 0.181508
+        },
+        {
+          "fold": 2,
+          "n_fit_rows": 3944,
+          "n_validation_rows": 986,
+          "objective_value": 0.860697582243361,
+          "raw_metric": 0.860697582243361,
+          "metrics": {
+            "accuracy": 0.8073022312373225,
+            "precision": 0.6748768472906403,
+            "recall": 0.524904214559387,
+            "f1": 0.5905172413793104,
+            "roc_auc": 0.860697582243361,
+            "average_precision": 0.6918600884577598,
+            "brier_score": 0.1289527840061686,
+            "log_loss": 0.39797727260693594
+          },
+          "duration_seconds": 0.203716
+        },
+        {
+          "fold": 3,
+          "n_fit_rows": 3944,
+          "n_validation_rows": 986,
+          "objective_value": 0.8368399687908564,
+          "raw_metric": 0.8368399687908564,
+          "metrics": {
+            "accuracy": 0.8052738336713996,
+            "precision": 0.6590909090909091,
+            "recall": 0.5534351145038168,
+            "f1": 0.6016597510373444,
+            "roc_auc": 0.8368399687908564,
+            "average_precision": 0.6487641515730155,
+            "brier_score": 0.13844514843634867,
+            "log_loss": 0.4248831888451166
+          },
+          "duration_seconds": 0.211248
+        },
+        {
+          "fold": 4,
+          "n_fit_rows": 3944,
+          "n_validation_rows": 986,
+          "objective_value": 0.8423094766142296,
+          "raw_metric": 0.8423094766142296,
+          "metrics": {
+            "accuracy": 0.8073022312373225,
+            "precision": 0.6747572815533981,
+            "recall": 0.5305343511450382,
+            "f1": 0.594017094017094,
+            "roc_auc": 0.8423094766142296,
+            "average_precision": 0.6492936613936234,
+            "brier_score": 0.13714014550604142,
+            "log_loss": 0.4192775788734718
+          },
+          "duration_seconds": 0.173985
+        },
+        {
+          "fold": 5,
+          "n_fit_rows": 3944,
+          "n_validation_rows": 986,
+          "objective_value": 0.8644537345535828,
+          "raw_metric": 0.8644537345535828,
+          "metrics": {
+            "accuracy": 0.8133874239350912,
+            "precision": 0.6822429906542056,
+            "recall": 0.5572519083969466,
+            "f1": 0.6134453781512605,
+            "roc_auc": 0.8644537345535828,
+            "average_precision": 0.6992827810278391,
+            "brier_score": 0.12669827954259041,
+            "log_loss": 0.39405389899662063
+          },
+          "duration_seconds": 0.175399
+        }
+      ]
+    },
+    "validation_metrics": {
+      "baseline": {
+        "accuracy": 0.7982954545454546,
+        "precision": 0.6413502109704642,
+        "recall": 0.5428571428571428,
+        "f1": 0.5880077369439072,
+        "roc_auc": 0.8458923969072164,
+        "average_precision": 0.643088674143404,
+        "brier_score": 0.13591197204013647,
+        "log_loss": 0.4174514551688756
+      },
+      "optimized_candidate": {
+        "accuracy": 0.8011363636363636,
+        "precision": 0.6521739130434783,
+        "recall": 0.5357142857142857,
+        "f1": 0.5882352941176471,
+        "roc_auc": 0.85139911634757,
+        "average_precision": 0.6522114867028276,
+        "brier_score": 0.1337478878302129,
+        "log_loss": 0.41109227855767977
+      }
+    },
+    "selected_threshold": 0.46,
+    "selected_threshold_metrics": {
+      "threshold": 0.46,
+      "precision": 0.6091954022988506,
+      "recall": 0.5678571428571428,
+      "f1": 0.5878003696857671,
+      "accuracy": 0.7888257575757576,
+      "specificity": 0.8685567010309279,
+      "selection_score": 0.5831775144247259,
+      "eligible": true
+    },
+    "threshold_0_5_metrics": {
+      "threshold": 0.5,
+      "precision": 0.6413502109704642,
+      "recall": 0.5428571428571428,
+      "f1": 0.5880077369439072,
+      "accuracy": 0.7982954545454546,
+      "specificity": 0.8904639175257731,
+      "selection_score": 0.5787680584071643,
+      "eligible": true
+    },
+    "optimized_candidate_deployed": false,
+    "test_split_evaluated": false
+  },
+  "decision_threshold": {
+    "schema_version": "2.0",
+    "selected_threshold": 0.46,
+    "baseline_threshold": 0.5,
+    "source_split": "validation",
+    "criterion": "weighted_score",
+    "selected_metrics": {
+      "threshold": 0.46,
+      "precision": 0.6091954022988506,
+      "recall": 0.5678571428571428,
+      "f1": 0.5878003696857671,
+      "accuracy": 0.7888257575757576,
+      "specificity": 0.8685567010309279,
+      "selection_score": 0.5831775144247259,
+      "eligible": true
+    },
+    "baseline_metrics": {
+      "threshold": 0.5,
+      "precision": 0.6413502109704642,
+      "recall": 0.5428571428571428,
+      "f1": 0.5880077369439072,
+      "accuracy": 0.7982954545454546,
+      "specificity": 0.8904639175257731,
+      "selection_score": 0.5787680584071643,
+      "eligible": true
+    },
+    "generated_at": "2026-11-24T16:14:10.172016+00:00",
+    "note": "The selected threshold maximizes the configured business criterion among thresholds satisfying all constraints."
+  },
+  "artifact_bundle_schema_version": "2.0",
+  "runtime_contract": {
+    "schema_version": "2.0",
+    "python": "3.13.4",
+    "python_major_minor": "3.13",
+    "critical_versions": {
+      "numpy": "2.3.5",
+      "pandas": "2.3.0",
+      "scikit-learn": "1.9.1",
+      "joblib": "1.5.3",
+      "xgboost": "3.1.2"
+    },
+    "compatibility_rule": "Exact critical package versions and the Python major/minor version must match before serialized artifacts are loaded."
+  },
+  "artifact_integrity": {
+    "schema_version": "2.0",
+    "algorithm": "sha256",
+    "generated_at": "2026-11-27T14:46:42.427870+00:00",
+    "files": {
+      "best_model": "92b3f6d6975a1582226a3de16c0c29d1fff92bd11035d9f54a61b638474000c2",
+      "preprocessor": "56166a0a2ac2b0131872af697a91a8428cbb0803e4ce7734b1c7a08acdea448f",
+      "comparison": "d54e4cbe509f0f1ab11fa7572240cc15d4396589d9a479b180d399e7d8673e55",
+      "final_test": "dd00b7b7db7a8443cea092951e2bdc6a3f88bd808b7a68e99c25d280e67506c6"
+    }
+  },
+  "final_test_evaluation_policy": {
+    "decision_threshold": 0.46,
+    "source_split": "validation",
+    "test_used_for_selection": false,
+    "reevaluated_at": "2026-11-27T14:46:42.427086+00:00"
+  }
+}

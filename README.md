@@ -1,1099 +1,600 @@
-# SmartPredict – Customer Churn Prediction System
+# SmartPredict — Customer Churn Prediction
 
-SmartPredict is a production-oriented machine learning project for estimating the
-probability that a customer will churn, using the **IBM Telco Customer Churn**
-dataset as the reference dataset.
+SmartPredict is an end-to-end **machine-learning engineering demonstration** for binary customer-churn classification on the IBM Telco Customer Churn dataset. It provides reproducible data validation/splitting, preprocessing, multi-model comparison, validation-only optimization, explainable AI, a locked inference artifact, a **FastAPI** service, and a **Streamlit** dashboard that calls that service over authenticated HTTP.
 
-The codebase follows a layered architecture with centralized configuration,
-explicit data contracts, reproducible experiments, versioned model artifacts,
-a reusable SHAP explainability workflow, Optuna optimization, decision-threshold
-analysis, and a FastAPI inference interface. The **foundation, data, model,
-explainability, optimization, and serving layers are implemented**:
-configuration, ingestion, validation, stratified splitting, reusable
-preprocessing, model training/evaluation, comparison, serialization, validation
-report persistence, leakage-safe hyperparameter search, threshold selection,
-CLI orchestration, SHAP explanations, REST serving, container packaging, and
-deployment validation. SHAP, the API, the optimization workflow, and the Docker
-container were verified against the real saved artifacts; the deployed model and
-its isolated final test report remain unchanged.
+> **Status: portfolio / research demonstration, not a validated commercial or production decision system.** Local tests, browser checks, and artifact reproduction are not claims of external validation, calibration acceptance, fairness, monitoring, or production readiness. **Docker runtime and remote GitHub Actions are not claimed verified.**
 
-> The real IBM Telco CSV is not committed to source control. Place it at
-> `data/raw/telco_customer_churn.csv` before running the data or training CLIs.
-> This workspace contains the verified real dataset (SHA-256
-> `16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91`).
-> Automated tests use synthetic fixtures only. Every metric labelled
-> **real data** below was produced from the 7,043-row IBM Telco CSV; no
-> synthetic score is presented as real-world performance.
+## Business problem
 
-## Current status
+Telecommunications companies need prioritization signals for retention, customer support, and capacity planning. Given one raw customer record, SmartPredict returns a binary churn indication (`Churn=Yes` versus `No`) and a positive-class probability. The operational label is **not a causal effect** and should not automatically trigger customer treatment or account action without business, privacy, fairness, and human-review controls.
 
-| Layer | Status |
-| --- | --- |
-| Configuration, paths, logging, seeds, exceptions | Implemented |
-| Data loading, validation, and stratified splitting | Implemented |
-| Reusable sklearn preprocessing pipeline | Implemented |
-| Model registry, factory, and training service | Implemented |
-| Evaluation metrics, comparison, and selection | Implemented |
-| Model artifacts, metadata, and plots | Implemented |
-| Training CLI (`python -m smartpredict.cli.train`) | Implemented |
-| Real-data preparation, training, evaluation, artifacts | Validated with real data |
-| Artifact-based inference smoke test | Implemented and verified |
-| Validation reports for every candidate | Implemented and verified with real data |
-| FastAPI serving (`/health`, `/predict`, `/predict/batch`, `/model/info`) | Implemented and verified with real data |
-| SHAP explainability (global and local) | Implemented and verified with real data |
-| Optuna study, training-only CV, validation comparison | Implemented and verified with real data |
-| Decision-threshold analysis and saved cutoff | Implemented and verified with real validation data |
-| Threshold-aware inference and API responses | Implemented and verified |
-| Optimized candidate promotion | Not performed (would require a new isolated test run) |
-| Docker image and Compose deployment | Implemented and validated with the real saved artifacts |
-| Optimized production image (<1.5 GB) | Implemented and validated; predictions unchanged |
-| Deployment tests (synthetic fixtures/mocks) | 19 tests added and passing |
+- **Positive class:** `1`, `Churn=Yes`.
+- **Negative class:** `0`, `Churn=No`.
+- **Locked decision rule:** `P(Churn=Yes) >= 0.46`.
+- **Do not rethreshold in Streamlit.** The backend returns `threshold`.
+- **No `customerID` model feature.** The identifier is preserved only for alignment/output.
 
-## Architecture
+## Main capabilities
 
-```
-config (Pydantic Settings + YAML)
-        |
-core (paths, logging, seeds, exceptions)
-        |
-data -> features -> models -> evaluation
-        |              |          |
-        |       explainability    +--> optimization (Optuna + threshold)
-        |                                      |
-        +------------- artifact contract ------+
-                            |
-                           api
-```
-
-- **config** – single source of truth for runtime settings and declarative
-  experiment configuration.
-- **core** – cross-cutting infrastructure with no machine-learning logic.
-- **data** – load, validate, and split raw records into typed datasets.
-- **features** – build one preprocessing pipeline reused by training and serving.
-- **models** – training, serialization, and a filesystem-backed version registry.
-- **evaluation** – metrics, comparison, selection, and plots.
-- **optimization** – seeded Optuna studies, training-only stratified CV,
-  validation-only comparison, and business-constrained threshold selection.
-- **explainability** – SHAP reports derived from saved artifacts and validation
-  rows only.
-- **api** – FastAPI application with health, prediction (saved threshold
-  applied), and model-info routes.
-- **cli** – thin command-line entry points, including `optimize`.
-
-### Folder structure
-
-```
-.
-├── src/smartpredict/
-│   ├── config/          # settings.py (Pydantic Settings), schema.py, __init__.py
-│   ├── core/            # paths.py, logging.py, seed.py, exceptions.py
-│   ├── data/            # loader, schema, validator, splitter, pipeline
-│   ├── features/        # reusable sklearn preprocessor
-│   ├── models/          # registry, factory, training, artifacts, pipeline
-│   ├── evaluation/      # metrics, comparison, plots, evaluation service
-│   ├── optimization/    # study, CV, search space, threshold, artifacts, pipeline
-│   ├── explainability/  # SHAP service using saved artifacts only
-│   ├── api/             # app, schemas, dependencies, and routes
-│   ├── deployment/      # container health probe
-│   └── cli/             # prepare_data, train, optimize, explain, serve
-├── tests/               # pytest suite mirroring src/smartpredict
-├── configs/             # data.yaml and train.yaml
-├── artifacts/           # models, plots, reports, explanations (git-ignored)
-├── data/                # raw and processed datasets (git-ignored)
-├── notebooks/           # exploration only
-├── scripts/             # one-off utility scripts
-├── pyproject.toml       # package metadata and tool configuration
-├── Dockerfile           # multi-stage production API image
-├── docker-compose.yml   # local API deployment with read-only model mount
-├── .dockerignore        # build-context exclusions
-├── requirements.txt     # pinned project runtime dependencies
-├── requirements-runtime.txt # explicit pinned CPU-only image dependencies
-└── requirements-dev.txt # pinned test and lint dependencies
-```
+- strict raw-data contract and quality reports;
+- deterministic stratified train/validation/test splitting, seed `42`;
+- training-only median/most-frequent imputation, scaling, one-hot encoding, unknown-category handling;
+- four candidate models, validation-only selection, no test tuning;
+- seeded 5-fold cross-validation and optional pinned Optuna optimization;
+- locked **XGBoost 3.1.2**, **scikit-learn 1.9.1**, joblib artifact bundle, schema/artifact integrity checks;
+- probability and confusion-matrix metrics, calibration **diagnostics only**, no calibrator claim;
+- **SHAP TreeExplainer** global/local explanations, no retraining;
+- FastAPI single/batch inference, `X-API-Key`, strict request limits, sanitized errors, safe model metadata, authenticated health;
+- Streamlit Overview, Customer Prediction, Batch Prediction, Model Information; schema-driven forms; atomic chunks; safe CSV download;
+- unit/API/dashboard/docs tests, Ruff, Mypy, byte-compilation, wheel build, coverage, GitHub Actions configuration;
+- optional CPU Docker packaging; **actual Docker runtime remains unverified in the current environment**.
 
 ## Technology stack
 
-Python 3.11+ · NumPy · Pandas · Scikit-learn · XGBoost · Optuna · SQLite ·
-Matplotlib · Seaborn · SHAP · FastAPI · Pydantic · Pydantic Settings · PyYAML ·
-Uvicorn · Pytest · Ruff · mypy · Docker · Docker Compose
+| Area | Technologies / version evidence |
+|---|---|
+| Language | Python **3.13.4**; package `requires-python >=3.13` |
+| Core ML | scikit-learn **1.9.1**, XGBoost **3.1.2**, NumPy **2.3.5**, pandas **2.3.0**, joblib **1.5.3** |
+| Optimization | Optuna **5.1.0** for development optimization; explicit Optuna SQLAlchemy cleanup; not required for runtime inference |
+| API | FastAPI **0.165.0**, Pydantic **2.13.3**, Uvicorn **0.54.0** |
+| Dashboard | Streamlit **1.68.0**, HTTPX **0.28.1**; no dashboard model-artifact loading |
+| Explainability | SHAP **0.54.1**; `shap_tree` |
+| Testing/quality | pytest **9.2.0**, pytest-cov, Ruff, Mypy, `python -m build`; Python 3.13 CI |
+| Deployment | `src`-layout package, optional CPU Docker, read-only artifact mounts, non-root container user |
 
-`pyproject.toml` declares compatible version ranges and tool settings;
-`requirements*.txt` pin the exact versions used for validation.
+Dependency truth: `requirements.txt` pins local runtime; `requirements-dev.txt` pins development tools; `requirements-runtime.txt` pins the smaller CPU inference image; `dashboard/requirements.txt` contains separate dashboard dependencies; `pyproject.toml` contains package metadata and minimum ranges. **For reproducibility use the pinned files, not only minimum ranges.** Model metadata records exact artifact software versions.
 
-## Getting started
+## Architecture
 
-### 1. Create and activate a virtual environment
+```mermaid
+flowchart LR
+    Raw[Data Input<br/>IBM Telco CSV] --> Validate[Data Validation<br/>strict contract]
+    Validate --> Split[Deterministic stratified split<br/>train / validation / test]
+    Split --> Preprocess[Training-only preprocessing<br/>impute / scale / one-hot]
+    Preprocess --> Train[Model Training<br/>candidate comparison / optional Optuna]
+    Train --> Evaluate[Model Evaluation<br/>validation-only selection<br/>locked final-test report]
+    Evaluate --> Artifacts[Model Artifacts<br/>XGBoost + preprocessor + metadata<br/>integrity checked]
+    Artifacts --> API[FastAPI<br/>X-API-Key /api/v1]
+    API --> Core[SmartPredict Core<br/>predict_from_raw / saved preprocessor]
+    API --> Dashboard[Streamlit Dashboard]
+    Dashboard -->|Streamlit server-side secrets<br/>HTTPX JSON| API
+    Browser[Browser user] -->|no API key exposed| Dashboard
+    API --> SHAP[SHAP CLI explanations<br/>no dashboard model loading]
+```
 
-```bash
+The actual serving path is:
+
+```text
+Browser
+  → Streamlit (server-side Streamlit secrets)
+  → typed HTTPX Client
+  → FastAPI /api/v1 with X-API-Key
+  → SmartPredict Core predict_from_raw
+  → saved preprocessing pipeline + saved XGBoost + saved threshold
+```
+
+Streamlit does **not** load `best_model.joblib`, `preprocessing_pipeline.joblib`, or duplicate preprocessing. FastAPI does **not** read dashboard secrets. There is no separate Streamlit Docker service in the current Compose file. See [architecture](docs/architecture.md).
+
+## Repository structure
+
+```text
+SmartPredict/
+├── README.md
+├── pyproject.toml
+├── requirements.txt                 # pinned local runtime
+├── requirements-dev.txt             # pinned test/lint/type tools
+├── requirements-runtime.txt         # pinned minimal CPU inference image
+├── Dockerfile
+├── docker-compose.yml
+├── .dockerignore / .gitignore
+├── .env.example                     # placeholders only
+├── configs/data.yaml                # raw schema, ranges, categories, split contract
+├── configs/train.yaml               # models, preprocessing, evaluation, Optuna
+├── src/smartpredict/
+│   ├── core/ config/ data/ features/
+│   ├── models/ evaluation/ optimization/ explainability/
+│   ├── api/                         # FastAPI app, schemas, guards, safe errors
+│   ├── deployment/                  # authenticated container health probe
+│   └── cli/                         # prepare_data, train, optimize, explain, serve
+├── dashboard/                       # app, pages, components, HTTPX client, tests
+│   ├── app.py pages/ components/
+│   └── requirements.txt
+├── artifacts/models/                # local locked bundle; not blindly committed
+├── artifacts/reports/               # existing evidence; not model inference input secrets
+├── artifacts/plots/ artifacts/explainability/ artifacts/optimization/
+├── data/raw/ data/processed/        # local data; excluded from Git/Docker
+├── scripts/inference_smoke.py
+├── tests/                           # core API/model/security/deployment tests
+├── docs/                            # architecture/evaluation/API/dashboard/Docker
+├── reports/production_readiness/    # evidence, not runtime dependencies
+└── .github/workflows/ci.yml        # local YAML validated; remote CI not claimed
+```
+
+Generated `.venv`, `__pycache__`, caches, `build`, `dist`, `.egg-info`, coverage, local secrets, logs, and local data are not source. **No license is added or inferred.** See Phase 6 portfolio notes.
+
+## Installation
+
+### Prerequisites
+
+- Python **3.13.4**.
+- Git, pip, a virtual environment.
+- Local raw CSV `data/raw/telco_customer_churn.csv` for training/data preparation; inference requires trusted local artifacts.
+- For Streamlit, install `dashboard/requirements.txt` in addition to core.
+- Docker only for the optional container workflow; no Docker runtime success is asserted.
+
+### Windows PowerShell
+
+```powershell
+python --version
 python -m venv .venv
-# Windows PowerShell:
-.venv\Scripts\Activate.ps1
-# macOS / Linux:
-source .venv/bin/activate
-```
-
-### 2. Install dependencies
-
-```bash
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
-python -m pip install -e .
+python -m pip install -r dashboard\requirements.txt
+python -m pip install --no-deps -e .
 ```
 
-Use `requirements.txt` instead of `requirements-dev.txt` for a runtime-only
-installation.
-
-### 3. Configure the environment (optional)
+### POSIX shell
 
 ```bash
-copy .env.example .env     # Windows
-cp .env.example .env       # macOS / Linux
+python3.13 --version
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+python -m pip install -r dashboard/requirements.txt
+python -m pip install --no-deps -e .
 ```
 
-All environment variables use the `SMARTPREDICT_` prefix, for example
-`SMARTPREDICT_LOG_LEVEL=DEBUG` or `SMARTPREDICT_RANDOM_SEED=7`.
+Runtime-only installation uses `requirements-runtime.txt`; `pyproject.toml` metadata does not replace exact pins. No unnecessary dependency is required for reading this documentation.
 
-### 4. Run the validation suite
+## Environment configuration
 
-```bash
-python -m pytest
-python -m ruff check src tests
-python -m mypy
+Never commit real secrets. `.env`, `.env.*`, `.streamlit/secrets.toml`, local data, and local artifacts are ignored as applicable; placeholder-only `.env.example` and `.streamlit/secrets.toml.example` are templates. Never print key values in terminal output, screenshots, logs, reports, or GitHub.
+
+### FastAPI `.env` / environment
+
+```text
+SMARTPREDICT_ENVIRONMENT=development
+SMARTPREDICT_CONFIGS_DIR=configs
+SMARTPREDICT_ARTIFACTS_DIR=artifacts
+SMARTPREDICT_MODELS_DIR=artifacts/models
+SMARTPREDICT_REPORTS_DIR=artifacts/reports
+SMARTPREDICT_API_KEY=<inject-a-unique-nonempty-ASCII-secret>
+SMARTPREDICT_API_KEY_HEADER=X-API-Key
+SMARTPREDICT_ALLOW_UNAUTHENTICATED=false
+SMARTPREDICT_API_HOST=127.0.0.1
+SMARTPREDICT_API_PORT=8000
+SMARTPREDICT_API_PREFIX=/api/v1
+SMARTPREDICT_MAX_REQUEST_BYTES=1000000
+SMARTPREDICT_MAX_BATCH_RECORDS=1000
+SMARTPREDICT_LOG_LEVEL=INFO
+SMARTPREDICT_LOG_FORMAT=json
+SMARTPREDICT_LOG_TO_FILE=false
+SMARTPREDICT_HEALTHCHECK_URL=http://127.0.0.1:8000/api/v1/health
+SMARTPREDICT_HEALTHCHECK_TIMEOUT_SECONDS=3.0
 ```
 
-## Configuration
+| API setting | Secure default |
+|---|---|
+| `SMARTPREDICT_ALLOW_UNAUTHENTICATED` | `false` |
 
-- `src/smartpredict/config/settings.py` loads and validates environment-based
-  settings (paths, logging, seeds, API host/port, model identity).
-- `src/smartpredict/config/schema.py` defines immutable, typed configuration
-  objects (`DatasetSpec`, `DataConfig`, `FeatureConfig`, `ModelConfig`,
-  `TrainingConfig`).
-- `src/smartpredict/config/loader.py` reads the YAML files, validates their
-  structure, and resolves paths relative to the project root. Column names are
-  **never hardcoded in the pipeline code**; they come from `configs/data.yaml`.
-- `configs/data.yaml` describes the IBM Telco dataset: 21 expected columns,
-  column types, numeric ranges, category domains, and stratified split ratios
-  (70/15/15).
-- `configs/train.yaml` holds experiment naming, all four model candidates and
-  their hyperparameters, preprocessing choices, cross-validation, the primary
-  selection metric/direction, secondary metrics, artifact names, and SHAP
-  settings (`method`, `sample_size`, `local_examples`, `output_directory`).
-  Selection remains validation-only; test data is never used for tuning or
-  explanations.
-- The `optimization:` block declares the model family, trial/timeout/seed
-  settings, metric and direction, `StratifiedKFold` count, study name and SQLite
-  storage path, train/validation CSV locations, explicit XGBoost/Random Forest
-  search spaces, and the threshold grid/criterion/constraints. Only train and
-  validation paths are accepted here; no test file is configured.
+Full safe example: `.env.example`. Use `.env` only locally with restrictive filesystem permissions; production should use a secret manager/environment injection. `SMARTPREDICT_API_KEY` is required when authentication is enabled. Production cannot disable authentication. `SMARTPREDICT_ALLOW_UNAUTHENTICATED=true` is only a local/testing escape and is rejected in production; do not recommend or use it for deployment. Keep `SMARTPREDICT_ALLOW_UNAUTHENTICATED=false`.
 
-### Dataset requirements
+Generate a key with a trusted secrets manager or `secrets.token_urlsafe`, **without printing it in output**, store it in ignored local configuration or inject it directly, and never put it in command history. Do not rotate automatically. If a real key was shared, committed, logged, or otherwise exposed, rotate it manually; see `docs/docker.md` and `final_security_audit.md`.
 
-### Dataset source and installation
+### Streamlit server-side secrets
 
-Download the public **IBM Telco Customer Churn** sample (7,043 rows, 21
-columns) from the IBM Community dataset page or the Kaggle mirror, then place
-the CSV at `data/raw/telco_customer_churn.csv` (or set `dataset.raw_path` in a
-custom `data.yaml`).
-
-```bash
-# PowerShell verification using the checked-in run fingerprint
-Get-FileHash data/raw/telco_customer_churn.csv -Algorithm SHA256
-# Expected: 16320C9C1EC72448DB59AA0A26A0B95401046BEF5D02FD3AEB906448E3055E91
+```powershell
+# Only create a local file if one does not already exist; never overwrite a key.
+if (-not (Test-Path .streamlit\secrets.toml)) {
+    Copy-Item .streamlit\secrets.toml.example .streamlit\secrets.toml
+}
 ```
 
-The file must:
+Set server-side `SMARTPREDICT_API_BASE_URL=http://127.0.0.1:8000`, `SMARTPREDICT_API_PREFIX=/api/v1`, `SMARTPREDICT_API_KEY` to the **same** key configured for FastAPI, and `SMARTPREDICT_API_KEY_HEADER=X-API-Key`. `SMARTPREDICT_CONNECT_TIMEOUT=5.0` and `SMARTPREDICT_READ_TIMEOUT=30.0` are safe defaults. Equivalent server environment variables are supported; secrets are not accepted in page inputs/URLs, are not rendered, and are not browser JavaScript. Use `replace-with-a-unique-ascii-secret` only to understand the template, never as a real key. See `.streamlit/secrets.toml.example` and [dashboard docs](docs/dashboard.md).
 
-- be a comma-separated CSV with a header containing the 21 configured columns;
-- use one of the probed encodings (`utf-8-sig`, `utf-8`, `cp1252`, `latin-1`);
-- use the exact target labels `Yes` / `No` and unique values in `customerID`;
-- contain at least two rows per target class.
+## Dataset and data preparation
 
-All `Yes` / `No` category values in `configs/data.yaml` are explicitly quoted:
-PyYAML would otherwise parse them as booleans. The loader now rejects
-YAML booleans instead of silently converting them to `"True"` / `"False"`,
-while `SeniorCitizen: [0, 1]` remains an intentional integer-to-string domain.
+Dataset: **IBM Telco Customer Churn**, `data/raw/telco_customer_churn.csv`, UTF-8-sig CSV, comma, **7,043 rows × 21 columns**, `customerID`, 19 model candidates, target `Churn`, positive `Yes`, negative `No`. No duplicate IDs or blocking validation errors in supplied data; `customerID` is dropped from modeling. Source fingerprint SHA-256 is recorded in `artifacts/reports/dataset_metadata.json`. `data/` is local/untracked and excluded from Docker.
 
-No dataset is committed to this repository. Tests use synthetic fixtures that
-match the declared schema; they are never written into `data/`.
+Target `Churn` is required for training/evaluation, optional at inference. Unknown categories at inference are rejected; training-only imputers learn from train. Unknown extra CSV columns are ignored by API, but dashboard CSV schema checks still apply. Never silently repair missing target or unknown values. The supplied 11 blank `TotalCharges` values are reported and training-imputed as described in `docs/model_evaluation.md`.
 
-## Data ingestion workflow
+### Prepare data
 
-1. `config.loader.load_dataset_spec()` validates `configs/data.yaml` and builds
-   a `DatasetSpec` (columns, declared types, ranges, categories, split config).
-2. `data.loader.load_csv()` checks file existence/extension/size, detects the
-   encoding, reads every field as a raw string, normalizes header whitespace,
-   and records metadata (path, SHA-256, encoding, row/column counts, raw and
-   normalized headers, inferred dtypes, load timestamp).
-3. `data.schema.DatasetSchema.from_spec()` turns the specification into a
-   runtime schema used by validation and preprocessing.
-4. `data.validation.validate_dataset()` coerces declared columns, runs all
-   checks, and returns both the coerced frame and a detailed report. It never
-   drops or silently repairs rows.
-5. `data.splitter.stratified_split()` separates train/validation/test using the
-   configured ratios and seed, before any preprocessing statistics are fitted.
-6. `data.pipeline.run_data_pipeline()` orchestrates the steps and writes:
-
-   - `data/processed/{train,validation,test}.csv`
-   - `artifacts/reports/validation_report.json`
-   - `artifacts/reports/split_metadata.json`
-   - `artifacts/reports/dataset_metadata.json`
-
-### Validation rules
-
-| Rule | Code | Severity |
-| --- | --- | --- |
-| Required columns missing | `MISSING_COLUMNS` | error |
-| Empty dataset | `EMPTY_DATASET` | error |
-| Missing categorical / ID / target values | `MISSING_VALUES` | error |
-| Duplicate customer IDs | `DUPLICATE_ID` | error |
-| Non-numeric or infinite numeric values | `INVALID_NUMERIC` | error |
-| Numeric value outside configured range | `NUMERIC_OUT_OF_RANGE` | error |
-| Category outside configured domain | `UNEXPECTED_CATEGORY` | error |
-| Target other than `Yes` / `No` | `INVALID_TARGET` | error |
-| Column dtype inconsistent with schema | `INCONSISTENT_DTYPE` | error |
-| Fewer than two rows per class | `INSUFFICIENT_CLASS_SAMPLES` | error |
-| Blank numeric strings | `BLANK_NUMERIC` | warning |
-| Undeclared extra columns | `UNEXPECTED_COLUMNS` | warning |
-
-`TotalCharges` is special-cased: blank strings in the IBM Telco export are
-converted to missing values and reported as `BLANK_NUMERIC` warnings with row
-examples. They are imputed later by the training-only preprocessing pipeline.
-Non-numeric tokens such as `abc` remain blocking errors. Reports are written
-even when validation fails; with `strict=True` (default) the pipeline stops
-before splitting via `DataValidationError`.
-
-## Running the data pipeline
-
-```bash
-python -m smartpredict.cli.prepare_data
-python -m smartpredict.cli.prepare_data \
-  --data-config configs/data.yaml \
-  --train-config configs/train.yaml \
-  --output-dir data/processed \
-  --reports-dir artifacts/reports
+```powershell
+# Do not run against the locked artifacts unless you intend to replace/regenerate them.
+python -m smartpredict.cli.prepare_data `
+  --data-config configs\data.yaml `
+  --train-config configs\train.yaml `
+  --output-dir data\processed `
+  --reports-dir artifacts\reports
 ```
 
-Use `--allow-invalid` only to inspect a failing dataset; processed splits are
-still written in that mode. Split metadata records the seed, ratios, sizes,
-class counts, and the exact row index assigned to each split, so runs are
-auditable and test isolation can be verified.
+Actual `prepare_data` arguments are `--data-config`, `--train-config`, `--output-dir`, `--reports-dir`, `--allow-invalid`. **Default invalid policy is strict**; `--allow-invalid` writes reports but is not a recommendation to train on invalid data. Review `configs/data.yaml` for ranges/categories and preserve train-only fitting.
 
-### Real-data preparation result (Phase 3)
+### Model training (optional; not needed for locked inference)
 
-Running `python -m smartpredict.cli.prepare_data` on the real CSV produced:
+Use **separate output directories** and do not overwrite existing user artifacts. The current task does not retrain. Existing locked `artifacts/models` should remain read-only for serving.
 
-| Check | Real-data result |
-| --- | --- |
-| Rows / columns loaded | 7,043 / 21 |
-| Blocking validation errors | 0 |
-| Warnings | 1 (`BLANK_NUMERIC`, `TotalCharges`, 11 rows) |
-| Rows preserved | 7,043 |
-| Split sizes | train 4,930 / validation 1,056 / test 1,057 |
-| Split ratios | 0.699986 / 0.149936 / 0.150078 (seed 42, stratified) |
-| Class counts (train) | 3,622 `No` / 1,308 `Yes` |
-| Class counts (validation) | 776 `No` / 280 `Yes` |
-| Class counts (test) | 776 `No` / 281 `Yes` |
+```powershell
+python -m smartpredict.cli.train `
+  --data-config configs\data.yaml `
+  --train-config configs\train.yaml `
+  --models-dir .local\trained\models `
+  --reports-dir .local\trained\reports `
+  --plots-dir .local\trained\plots
+```
 
-All 11 blank `TotalCharges` rows contain a single space, have `tenure = 0`,
-and remain in the dataset as missing numeric values for training-only median
-imputation. Re-running the split with seed 42 reproduces identical disjoint
-row indices covering all 7,043 rows.
+Actual `train` options include `--overwrite`, `--decision-threshold`. **Do not use `--overwrite` on locked artifacts**, and do not change `0.46` to improve reported test metrics. Omit `--decision-threshold` to preserve existing policy. `--overwrite` replaces configured artifact names. New hyperparameters/model selection require separate validation and a fresh untouched evaluation; output is not automatically deployed. See [model evaluation](docs/model_evaluation.md).
 
-## Preprocessing architecture
+### Optional Optuna (not required for current inference)
 
-`features.preprocessor` exposes three functions:
+```powershell
+python -m smartpredict.cli.optimize --output-dir .local\optimization --n-trials 12 --resume
+```
 
-- `build_preprocessor(spec, feature_config)` returns an **unfitted**
-  `ColumnTransformer` built from `configs/train.yaml`:
+Actual options include `--n-trials`, `--timeout-seconds`, `--seed`, `--metric`, `--direction`, `--model-type`, `--cv-folds`, `--study-name`, `--resume`, `--data-config`, `--train-config`. Optuna reads training + validation only, never final test; `optimized_candidate_deployed=false`. Do not output into locked `artifacts/optimization` unless explicitly intended. `--resume` requires an existing matching persisted study. No claim of global optimum. The **current FastAPI inference runtime does not require Optuna**.
 
-  - numeric columns: `SimpleImputer` (median) → optional `StandardScaler`;
-  - categorical columns: `SimpleImputer` (most frequent) → `OneHotEncoder`
-    with `handle_unknown="ignore"` (`OrdinalEncoder` is also supported);
+### SHAP (no retraining)
 
-  the ID and target columns are dropped by `remainder="drop"`.
-- `prepare_features_frame(frame, spec)` converts validated columns into
-  sklearn-compatible dtypes.
-- `fit_transform_features(train, validation, test, ...)` calls `fit_transform`
-  **only on training rows**, then `transform` on validation and test, returning
-  aligned arrays, feature names, and the fitted transformer. The fitted object
-  is picklable so the exact same pipeline can be reused at inference time.
+```powershell
+python -m smartpredict.cli.explain --output-dir .local\explainability --sample-size 100 --local-examples 3
+```
 
-The preprocessor is fitted once and passed unchanged into training.
+Actual options include model/report/data/train paths and `--overwrite`. SHAP uses saved bundle + validation, no test tuning, not causality. Do not `--overwrite` existing evidence unless intended.
 
-## Model training and evaluation
+## Model evaluation results
 
-### Supported models
+Source of truth: `artifacts/models/model_metadata.json`, `artifacts/reports/final_test_report.json`, `artifacts/reports/model_comparison.json`, and `reports/production_readiness/ml_evaluation_review.md`. Values below are reproduced from those files, not recalculated in this documentation phase.
 
-`models.registry.ModelRegistry` registers four classifiers, all configurable in
-`configs/train.yaml`:
+**Data/split:** 7,043 total; train **4,930**; validation **1,056**; test **1,057**; stratified 70/15/15 seed 42; no pairwise index overlap. Train positives 1,308 / negatives 3,622; validation 280 / 776; test **281 / 776**. Raw inference fields **20** including `customerID`, optional `Churn`, 19 raw model fields; **45 transformed features**. The test split has been inspected historically and is **not a newly sealed future test**.
 
-| Config name | Estimator |
-| --- | --- |
-| `logistic_regression` | `sklearn.linear_model.LogisticRegression` |
-| `decision_tree` | `sklearn.tree.DecisionTreeClassifier` |
-| `random_forest` | `sklearn.ensemble.RandomForestClassifier` |
-| `xgboost` | `xgboost.XGBClassifier` (optional dependency) |
+### Validation model comparison (XGBoost selected)
 
-Missing XGBoost produces a clear `ModelError` and the remaining candidates still
-train. Duplicate registrations are rejected unless explicitly replaced.
+| Model | Validation ROC-AUC | Validation F1 | Validation recall |
+|---|---:|---:|---:|
+| **XGBoost selected** | **0.8458924** | 0.5880077 | 0.5428571 |
+| Logistic Regression | 0.8453125 | 0.6182495 | 0.5928571 |
+| Decision Tree | 0.8387242 | 0.6137566 | 0.6214286 |
+| Random Forest | 0.8383215 | 0.5770000 | 0.5286000 |
 
-### Training workflow
+Primary metric `roc_auc`, maximize. XGBoost validation ROC-AUC `0.8458923969072164`; Logistic Regression `0.8453124999999999`; delta only `+0.0005798969072165`. **Paired bootstrap 95% CI `[-0.01014730017298474, +0.010918637043323184]`, includes zero; no statistically significant XGBoost advantage is established.** Logistic Regression can be competitive and has stronger validation F1/recall. `optimized_candidate_deployed=false`.
 
-`python -m smartpredict.cli.train` performs these steps:
-
-1. Load `data.yaml` and `train.yaml`; validate model names, parameters,
-   primary metric, and optimization direction.
-2. Check that the real raw CSV exists; load, validate, and stratify it with the
-   Phase 2 components.
-3. Fit preprocessing **only on the training split** and transform validation
-   and test once. The fitted transformer is reused by every candidate.
-4. Train each enabled candidate, generate validation predictions, and compute
-   accuracy, precision, recall, F1, ROC-AUC, confusion matrix, and a
-   classification report. Probability-based metrics are skipped with a warning
-   when a model has no `predict_proba` or only one class is present.
-5. Rank successful models by `evaluation.primary_metric` and
-   `evaluation.optimization_direction`. Failures are reported without losing
-   successful results. **Validation data alone selects the best model.**
-6. Evaluate the selected model **exactly once** on the isolated test split.
-   Test metrics never influence selection or hyperparameters.
-7. Persist one validation report per candidate under
-   `artifacts/reports/validation_reports/`, then save the selected model
-   artifacts and generate the confusion matrix, ROC, and precision-recall
-   plots. The isolated final test evaluation remains a separate
-   `artifacts/reports/final_test_report.json`.
-
-All four candidates used the same 4,930 × 45 preprocessed training matrix.
-The 45 columns are the 4 declared numeric features plus 41 one-hot columns;
-`customerID` is dropped by the transformer and never reaches a model.
-Imputation statistics, scaling statistics, and encoder categories were fitted
-on training rows only; validation and test rows were transformed without
-fitting.
-
-### Real-data results (Phase 3)
-
-Validation metrics below are **real data** and were the sole basis for model
-selection (`roc_auc`, maximize). Test metrics were computed exactly once after
-selection.
-
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC | Avg precision | Brier | Log loss | Fit (s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| xgboost **(selected)** | 0.7983 | 0.6414 | 0.5429 | 0.5880 | **0.8459** | 0.6431 | 0.1359 | 0.4175 | 0.2022 |
-| logistic_regression | 0.8059 | 0.6459 | 0.5929 | 0.6182 | 0.8453 | 0.6310 | 0.1367 | 0.4188 | 0.0236 |
-| decision_tree | 0.7926 | 0.6063 | 0.6214 | 0.6138 | 0.8387 | 0.6207 | 0.1395 | 0.4244 | 0.0127 |
-| random_forest | 0.7945 | 0.6352 | 0.5286 | 0.5770 | 0.8383 | 0.6312 | 0.1383 | 0.4264 | 0.3220 |
-
-The selected `xgboost` model's **real-data** final test report (1,057 rows):
+### Locked isolated test result (`n=1057`, threshold 0.46)
 
 | Metric | Value |
-| --- | ---: |
-| Accuracy | 0.7985 |
-| Precision | 0.6619 |
-| Recall | 0.4947 |
-| F1 | 0.5662 |
-| ROC-AUC | 0.8376 |
-| Average precision | 0.6637 |
-| Brier score | 0.1375 |
-| Log loss | 0.4238 |
+|---|---:|
+| ROC-AUC | **0.8376128151** |
+| Average Precision | **0.6636664291** |
+| Accuracy | **0.7937559130** |
+| Precision (Churn=Yes) | **0.6307053942** |
+| Recall (Churn=Yes) | **0.5409252669** |
+| F1 (Churn=Yes) | **0.5823754789** |
+| Brier score | **0.1374923862** |
+| Log loss | **0.4237773585** |
 
-Test confusion matrix `[[TN, FP], [FN, TP]] = [[705, 71], [142, 139]]`.
-The full classification report, validation comparison, and plots are stored
-in `artifacts/reports/` and `artifacts/plots/`.
+Confusion matrix `[[TN,FP],[FN,TP]] = [[687,89],[129,152]]`; `TN=687 FP=89 FN=129 TP=152`. Existing independent reproduction returned zero numerical delta. ROC-AUC/Average Precision threshold-independent; other listed metrics at **0.46**. No claim of future performance. Brier/log-loss descriptive, no calibrator. Equal-width calibration diagnostic `max_absolute_gap=0.0376464972`, bins counts `[573,202,150,89,43]`, small bins unstable. **Calibration acceptance: NOT VERIFIED.**
 
-> **Threshold-policy caveat:** `artifacts/reports/final_test_report.json` was
-> generated before the decision threshold changed to `0.46`. It evaluates the
-> original `0.5` decision policy and does **not** evaluate the current API
-> labeling policy. It was deliberately left unchanged in Phases 5 and 6; no new
-> isolated test evaluation was performed for the 0.46 cutoff or the unpromoted
-> optimized candidate.
+### Decision threshold methodology
 
-### Artifacts and overwrite policy
+- Threshold selection uses **validation probabilities only**, never final test labels, at `criterion=weighted_score`, precision weight `.25`, recall `.50`, F1 `.25`, `min_precision=.60`, `min_recall=0`, `min_specificity=0`; candidate `.05.. .95` step `.01` plus `.50`.
+- `label = probability >= threshold`; locked saved `decision_threshold=0.46`; `source_split=validation`; `threshold_changed_after_test_evaluation=false`.
+- Against `.50`, `.46` has higher validation recall and 8 fewer FN but 23 more FP/lower precision/specificity. Its validation selection score `.5831775` vs `.5787681` at `.50`.
+- Illustrative costs `false_positive=1`, `false_negative=4`, `basis=illustrative_only`, no measured customer economics; `expected_cost` scenario not deployment evidence.
+- No business-value claim; choose recall/precision policy separately and revalidate without test tuning. No `0.5` silent reversion. See `docs/model_evaluation.md`.
 
-```text
-artifacts/
-├── models/
-│   ├── best_model.joblib
-│   ├── preprocessing_pipeline.joblib
-│   └── model_metadata.json
-├── reports/
-│   ├── validation_reports/
-│   │   ├── decision_tree_validation_report.json
-│   │   ├── logistic_regression_validation_report.json
-│   │   ├── random_forest_validation_report.json
-│   │   └── xgboost_validation_report.json
-│   ├── model_comparison.json
-│   ├── validation_report.json
-│   ├── split_metadata.json
-│   ├── dataset_metadata.json
-│   └── final_test_report.json
-├── explainability/
-│   ├── global_feature_importance.json
-│   ├── global_summary_plot.png
-│   ├── global_bar_plot.png
-│   ├── local_explanations.json
-│   ├── local_explanation_00.png
-│   ├── local_explanation_01.png
-│   └── local_explanation_02.png
-└── plots/
-    ├── confusion_matrix.png
-    ├── roc_curve.png
-    └── precision_recall_curve.png
+### Explainability
+
+`python -m smartpredict.cli.explain` produces global mean-absolute SHAP and three local examples by default from saved bundle and validation data. No FastAPI SHAP endpoint or Streamlit SHAP claim. SHAP is model attribution, not causality/calibration/fairness. Existing `artifacts/explainability/` retained.
+
+## FastAPI setup and usage
+
+Start backend in one shell after activating environment and injecting `SMARTPREDICT_API_KEY`:
+
+```powershell
+python -m smartpredict.cli.serve --host 127.0.0.1 --port 8000
+# Actual local dev variant: `--reload` is development-only.
 ```
 
-Existing artifact names are never overwritten by default. Re-run the relevant
-CLI with `--overwrite` to intentionally replace them. Each file in
-`validation_reports/` keeps the original evaluation JSON fields at the top level
-for backward compatibility and adds metadata with the model name, split, model
-configuration, experiment/split settings, and creation timestamp. The four real
-reports contain 8 metrics, a confusion matrix, and a classification report.
-`final_test_report.json` remains the only isolated-test report; it labels the
-validation and test sections explicitly and records that selection used
-validation data only. Metadata includes the model name/parameters, seed, raw
-dataset SHA-256, sizes of all three splits, selected metric direction, selected
-model, validation and test metrics, transformed feature names, timestamp, and
-software versions.
-
-### Commands
-
-```bash
-python -m smartpredict.cli.train
-python -m smartpredict.cli.train \
-  --data-config configs/data.yaml \
-  --train-config configs/train.yaml \
-  --models-dir artifacts/models \
-  --reports-dir artifacts/reports \
-  --plots-dir artifacts/plots
+```powershell
+# Do not print the real key. Use an environment/secret-manager value in a header.
+$headers = @{ 'X-API-Key' = $env:SMARTPREDICT_API_KEY }
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health -Headers $headers
 ```
 
-The CLI returns a non-zero exit code when the dataset is missing, configuration
-is invalid, no model succeeds, or artifacts would be overwritten without
-permission.
+OpenAPI `/docs` and `/openapi.json` are framework outputs; authentication/security limits still apply and no public deployment is claimed. Do not paste credentials into URLs or screenshots.
 
-### Example inference workflow
+### API routes
 
-The smoke test loads the saved artifacts once and never fits anything:
+| Route | Purpose |
+|---|---|
+| `GET /api/v1/health` | authenticated artifact readiness; `status`, `artifacts_ready`, `model_loaded`, `preprocessor_loaded`, `model_name` |
+| `GET /api/v1/status` | lightweight liveness only; **not readiness** |
+| `GET /api/v1/schema` | safe raw schema, required/optional fields, categories/ranges, 19 model inputs, `customerID`, optional target |
+| `GET /api/v1/limits` | `max_batch_records`, `max_request_bytes`, `batch_enabled`, supported modes |
+| `GET /api/v1/model/info` | `xgboost`, 45 names, `decision_threshold=.46`, safe metadata projection |
+| `POST /api/v1/predict` | one raw customer JSON object |
+| `POST /api/v1/predict/batch` | `{"records":[...]}` JSON, ordered outputs, atomic request, max limits |
 
-```bash
-python scripts/inference_smoke.py --limit 3
+No CSV upload route in FastAPI. No `/predict` shorthand is documented; actual prefix is `/api/v1`. Uniform errors `{"detail":{"code":"...","message":"...", ...}}`. See [API docs](docs/api.md).
+
+### Single prediction
+
+```powershell
+$body = @'
+{
+  "customerID": "DEMO-001",
+  "gender": "Female",
+  "SeniorCitizen": 0,
+  "Partner": "Yes",
+  "Dependents": "No",
+  "tenure": 12,
+  "PhoneService": "Yes",
+  "MultipleLines": "No",
+  "InternetService": "Fiber optic",
+  "OnlineSecurity": "No",
+  "OnlineBackup": "No",
+  "DeviceProtection": "No",
+  "TechSupport": "No",
+  "StreamingTV": "No",
+  "StreamingMovies": "No",
+  "Contract": "Month-to-month",
+  "PaperlessBilling": "Yes",
+  "PaymentMethod": "Electronic check",
+  "MonthlyCharges": 70,
+  "TotalCharges": 840
+}
+'@
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/predict -Method Post -ContentType application/json -Body $body -Headers $headers
 ```
 
-The same flow is available from Python:
+Example response shape (values illustrative structure only, not a saved prediction result):
 
-```python
-import joblib
-import pandas as pd
-
-from smartpredict.config.loader import load_dataset_spec
-from smartpredict.models.artifacts import build_artifact_paths
-from smartpredict.config.loader import load_training_config
-from smartpredict.models.inference import predict_from_raw
-
-spec = load_dataset_spec()
-paths = build_artifact_paths(load_training_config().artifacts)
-model = joblib.load(paths["best_model"])
-preprocessor = joblib.load(paths["preprocessor"])
-
-raw = pd.read_csv(spec.raw_path, dtype=str, keep_default_na=False).head(3)
-result = predict_from_raw(raw, spec, preprocessor, model)
-print(result.labels, result.probabilities, result.threshold, len(result.feature_names))
+```json
+{
+  "labels": [0],
+  "probabilities": [0.0],
+  "feature_names": ["SeniorCitizen"],
+  "customer_ids": ["DEMO-001"],
+  "n_records": 1,
+  "threshold": 0.46
+}
 ```
 
-`predict_from_raw()` validates feature values, applies the saved transformer,
-and calls `predict` / `predict_proba`. It skips target-specific rules because
-prediction batches need not contain a balanced (or any) `Churn` column; feature
-domains, numeric ranges, and missing-value rules still apply. The verified
-smoke run produced labels `[1, 0, 0]`, probabilities
-`[0.698650, 0.022951, 0.469401]`, and 45 feature names with no `customerID`.
-Phase 5 adds an optional `threshold` argument, for example
-`predict_from_raw(..., threshold=0.46)`. Positive-class probabilities are
-threshold-independent; only labels are recomputed as `probability >= threshold`.
-The API reads `decision_threshold.selected_threshold` from
-`model_metadata.json` and falls back to `0.5` when no saved value exists.
+`feature_names` contains all 45 actual names, not one in this illustration. `labels[0]=1` iff probability >= `.46`, `0` otherwise. Synthetic `DEMO-001` is not customer data. No real output probability is fabricated here.
 
-## SHAP explainability (Phase 4)
+### Authenticated batch
 
-`python -m smartpredict.cli.explain` loads `best_model.joblib`,
-`preprocessing_pipeline.joblib`, and `model_metadata.json`; it does **not**
-retrain or refit anything. It samples raw rows from
-`data/processed/validation.csv`, transforms them with the saved pipeline, and
-verifies that the transformed feature count matches the saved model's
-`n_features_in_` and the saved feature names. The isolated test split is never
-used for explanations.
-
-```bash
-python -m smartpredict.cli.explain
-python -m smartpredict.cli.explain \
-  --models-dir artifacts/models \
-  --reports-dir artifacts/reports \
-  --output-dir artifacts/explainability \
-  --sample-size 100 \
-  --local-examples 3 \
-  --overwrite
+```json
+{"records":[{"customerID":"DEMO-001","gender":"Female","SeniorCitizen":0,"Partner":"Yes","Dependents":"No","tenure":12,"PhoneService":"Yes","MultipleLines":"No","InternetService":"Fiber optic","OnlineSecurity":"No","OnlineBackup":"No","DeviceProtection":"No","TechSupport":"No","StreamingTV":"No","StreamingMovies":"No","Contract":"Month-to-month","PaperlessBilling":"Yes","PaymentMethod":"Electronic check","MonthlyCharges":70,"TotalCharges":840}]}
 ```
 
-`configs/train.yaml` supplies the defaults (`method: shap_tree`,
-`sample_size: 100`, `local_examples: 3`,
-`output_directory: artifacts/explainability`); the CLI flags override them.
-`--overwrite` is required once any expected output exists. The global report is
-the mean absolute SHAP value across the sampled validation rows, while the local
-report contains one contribution per transformed feature for each explained
-customer. Global and local outputs are separate JSON files with summary, bar,
-and per-customer waterfall plots. SHAP/backend failures are wrapped in
-`ExplainabilityError` rather than leaking raw exceptions.
+`POST /api/v1/predict/batch` requires header `X-API-Key`. Maximum **1000** records by default, request body **1,000,000 bytes**, ordered results and no fabricated failed rows. **Authentication**, schema, request-size, batch limits, `X-API-Key`, safe errors, secure artifact loading unchanged.
 
-The real-data run explained 100 validation rows with the saved `xgboost` model
-and 45 transformed features. The five largest global drivers were
-`Contract_Month-to-month` (0.68898), `tenure` (0.44147), `MonthlyCharges`
-(0.30284), `OnlineSecurity_No` (0.26503), and `TotalCharges` (0.18329). The
-local report contained 3 customers, for example `9945-PSVIP` (label 0,
-probability 0.0060), `2325-NBPZG` (label 0, probability 0.4658), and
-`4223-BKEOR` (label 0, probability 0.0567), each with 45 feature contributions.
-These values explain model behaviour on validation rows; they are not causal
-claims and are not final-test metrics.
+### Core inference smoke test
 
-## FastAPI serving (Phase 4)
-
-`python -m smartpredict.cli.serve` starts Uvicorn with `create_app()`. Routes are
-mounted below the configured API prefix (`SMARTPREDICT_API_PREFIX`, default
-`/api/v1`). The application lifespan warms and validates the saved artifact
-bundle at startup, caches it once per process, and logs explicit startup and
-shutdown messages. Startup fails fast when the bundle is missing or incompatible.
-
-| Method | Path | Request body | Purpose |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/health` | — | Report artifact readiness and loaded model name. |
-| `POST` | `/api/v1/predict` | One raw customer record object | Predict one customer. |
-| `POST` | `/api/v1/predict/batch` | `{"records": [...]}` | Predict up to 1,000 raw records. |
-| `GET` | `/api/v1/model/info` | — | Report selected model, metadata, and transformed feature names. |
-
-```bash
-python -m smartpredict.cli.serve --host 0.0.0.0 --port 8000
-# Development only:
-python -m smartpredict.cli.serve --reload
-
-# Example requests:
-curl http://localhost:8000/api/v1/health
-curl http://localhost:8000/api/v1/model/info
-curl -X POST http://localhost:8000/api/v1/predict \
-  -H "Content-Type: application/json" \
-  -d @one_raw_customer.json
-curl -X POST http://localhost:8000/api/v1/predict/batch \
-  -H "Content-Type: application/json" \
-  -d '{"records": [{...}, {...}]}'
+```powershell
+python scripts\inference_smoke.py --limit 3
 ```
 
-Requests are validated by `predict_from_raw()`, so the API contract follows the
-declared dataset schema instead of a duplicated 21-column Pydantic model.
-Prediction responses include a `threshold` field; Phase 5 loads the saved
-validation-selected cutoff from `model_metadata.json` and passes it into
-`predict_from_raw()`. Probabilities are unchanged by the cutoff. Invalid raw
-values return HTTP 400; missing or unreadable artifacts return HTTP 503. An
-in-process smoke test against the real saved artifacts returned HTTP 200 for
-all four endpoints, `/model/info` reported `xgboost` with 45 features, one
-`/predict` call returned label `[0]` with probability
-`[0.006016685627400875]`, and `/predict/batch` returned 2 predictions. A Phase 5
-recheck reported `threshold: 0.46` in prediction responses while probabilities
-remained identical to the 0.5 baseline. Phase 6 additionally exposes
-`decision_threshold` on `/model/info`, sanitizes metadata paths in responses,
-and verifies the same 0.46 threshold inside the production container.
+No credentials printed; no model change. It reports counts, labels, probabilities, and `identifier_used_as_feature`.
 
-## Docker deployment and production readiness (Phase 6)
+## Streamlit dashboard setup
 
-### Architecture and image contents
+In a second shell:
 
-The production image is a multi-stage build:
-
-1. **Builder** – installs build tooling only, compiles `smartpredict` into a
-   wheel from `pyproject.toml` and `src/`, and never installs development extras.
-2. **Runtime** – installs only the pinned serving dependencies listed in
-   `requirements-runtime.txt`, installs the wheel with `--no-deps`, copies only
-   `configs/`, and runs the API as the non-root `app` user (UID/GID 10001).
-
-The current base image is a pinned production Python slim image through the
-Microsoft Container Registry mirror:
-`mcr.microsoft.com/mirror/docker/library/python@sha256:2c5bc243b1cc47985ee4fb768bb0bbd4490481c5d0897a62da31b7f30b7304a7`
-(`3.11-slim-bookworm`, Python 3.11.14). Direct Docker Hub access to
-`python:3.11-slim-bookworm` still fails with registry authorization denial in
-this environment; the MCR mirror of the official Python image is accessible and
-is **not** a devcontainer image. Alpine was deliberately not used because the
-compiled NumPy/SciPy/scikit-learn/XGBoost wheels are glibc/manylinux builds.
-The former `mcr.microsoft.com/devcontainers/python:3.11` base remains documented
-below only as the pre-optimization Phase 6 baseline.
-
-The image contains no raw datasets, processed splits, tests, notebooks, virtual
-environments, caches, `.env` files, credentials, or
-training/plotting/optimization libraries. Build tooling exists only in the
-builder stage and is uninstalled from the final runtime. Training is never run
-during image build or container startup.
-
-Model artifacts stay outside the image. Compose bind-mounts the host
-`artifacts/models/` directory read-only at `/app/artifacts/models`, and the API
-loads `best_model.joblib`, `preprocessing_pipeline.joblib`, and
-`model_metadata.json` together. The loader verifies the selected model name,
-feature names/count, preprocessor transform contract, estimator
-`predict`/`predict_proba` contract, estimator feature count, and saved threshold
-before serving. Startup fails fast with a clear, non-secret error if any check
-fails.
-
-### Docker installation
-
-Install Docker Engine or Docker Desktop with the Compose v2 plugin, then verify:
-
-```bash
-docker --version
-docker compose version
+```powershell
+python -m streamlit run dashboard\app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-### Build and run
+Backend must run separately on FastAPI `127.0.0.1:8000`. Use server-side `.streamlit\secrets.toml`; set same `SMARTPREDICT_API_KEY`, `X-API-Key`, `/api/v1`, safe timeouts. No key is entered in UI. The current app does not require direct `smartpredict` package imports in browser.
 
-```bash
-docker compose build api
-docker compose up -d api
-docker compose ps
-docker compose logs -f api
+### Pages and workflows
+
+1. **Overview** — title `SmartPredict Customer Churn`; `Streamlit → HTTPX → FastAPI → SmartPredict Core`; service health/status, model, schema, limits; no fabricated metrics.
+2. **Customer Prediction** — schema-driven raw form, required `*`, validation pre-check, `Get prediction`, backend `POST /api/v1/predict`, result/probability/threshold, safe error, no cached prediction.
+3. **Batch Prediction** — `smartpredict` raw CSV, safe UTF-8 header, required fields, no silent invalid rows, sequential atomic JSON chunks, active backend limits, duplicate-ID checks, row order/identifier preservation; `Score CSV`; failed chunks `Some atomic chunks failed.`, no full success on incomplete batch; successful subset only; `Download predictions CSV` (`smartpredict_predictions.csv`).
+4. **Model Information** — safe backend `GET /api/v1/model/info`, `xgboost`, `45`, `.46`, safe metadata; no artifact paths/secrets.
+
+Batch CSV uses raw schema names, `customerID`, no target needed; optional `Churn` excluded. Required `GET /api/v1/schema` fields; `NaN`/`Infinity`, invalid numeric/category, duplicate IDs, missing required columns rejected; no blank silently removed. Chunks respect `max_batch_records` and `max_request_bytes`. Failed records have no fabricated predictions. Download has `customer_id,input_index,prediction,churn_label,churn_probability,decision_threshold`, safe spreadsheet cells, no API key/path. See [dashboard docs](docs/dashboard.md).
+
+## Docker
+
+Optional **CPU** `Dockerfile`, `requirements-runtime.txt`, `docker-compose.yml`; Python 3.13 digest-pinned base, non-root UID/GID 10001, no development/Optuna/SHAP extras in inference image, read-only artifact mounts, `SMARTPREDICT_ALLOW_UNAUTHENTICATED=false`, required `SMARTPREDICT_API_KEY`, `X-API-Key`, authenticated `/api/v1/health`, container port 8000. `.dockerignore` excludes secrets/data/Git/caches/artifacts/local outputs. Model artifacts are **not** hidden inside `COPY`; trusted read-only host artifacts required.
+
+```powershell
+# Inspect safely first; do NOT print rendered secrets. Set SMARTPREDICT_API_KEY via secret injection.
+docker compose config --quiet
+docker compose build
+docker compose up -d
+# ... health/prediction checks with X-API-Key, then ...
 docker compose down
 ```
 
-The service name is `api`, the container name is `smartpredict-api`, and the
-current image tag is `smartpredict-churn-api:optimized`. `restart: unless-stopped`
-is configured and no database, queue, or other auxiliary service is introduced.
+```powershell
+docker build -t smartpredict-churn-api .
+```
 
-### Runtime configuration
+Actual artifact source `SMARTPREDICT_HOST_MODELS_DIR=./artifacts/models`, `SMARTPREDICT_HOST_REPORTS_DIR=./artifacts/reports`, mounted `:ro`; verify integrity and secure permissions. **No Docker build/Compose runtime/image-layer secret verification is claimed in current environment.** `docker compose config` is not runtime. No `docker compose down -v`, volume deletion, `git clean`, or artifact removal in normal shutdown. No Streamlit service in Compose. See [Docker docs](docs/docker.md).
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `SMARTPREDICT_ENVIRONMENT` | `production` | Deployment environment label. |
-| `SMARTPREDICT_API_HOST` | `0.0.0.0` | Uvicorn bind address. |
-| `SMARTPREDICT_API_PORT` | `8000` | Container and host API port. |
-| `SMARTPREDICT_API_PREFIX` | `/api/v1` | Route prefix. |
-| `SMARTPREDICT_CONFIGS_DIR` | `/app/configs` | Runtime YAML directory. |
-| `SMARTPREDICT_ARTIFACTS_DIR` | `/app/artifacts` | Artifact root. |
-| `SMARTPREDICT_MODELS_DIR` | `/app/artifacts/models` | Explicit model bundle override. |
-| `SMARTPREDICT_HOST_MODELS_DIR` | `./artifacts/models` | Compose host-side bind-mount source (not passed into the container). |
-| `SMARTPREDICT_LOG_LEVEL` | `INFO` | Application log level. |
-| `SMARTPREDICT_LOG_FORMAT` | `json` | Structured logs in the image. |
-| `SMARTPREDICT_LOG_TO_FILE` | `false` | Keeps logs on stdout for the container runtime. |
-| `SMARTPREDICT_HEALTHCHECK_URL` | derived | Optional probe URL override. |
-| `SMARTPREDICT_HEALTHCHECK_TIMEOUT_SECONDS` | `3.0` | Probe timeout. |
+## Render Free + Streamlit Community Cloud preparation
 
-Local development is unchanged: copy `.env.example` to `.env` and use the
-existing `python -m smartpredict.cli.serve` workflow.
+This repository is prepared for **manual** cloud deployment; no Render/Streamlit Community Cloud service is created or claimed verified. Python **3.13.4**, host `0.0.0.0`, platform `PORT`, production secure defaults, and the minimal CPU pinned runtime are supported by source. No model retraining/threshold/metric change. No secret in repository or screenshot. No commit/push performed.
 
-### Model artifact requirements
+### Required deployment artifact bundle
 
-The host directory mounted at `/app/artifacts/models` must contain:
+Backend artifact root `deployment/bundle`; five files copied **unmodified** from validated source:
 
 ```text
-best_model.joblib
-preprocessing_pipeline.joblib
-model_metadata.json
+deployment/bundle/models/best_model.joblib
+deployment/bundle/models/preprocessing_pipeline.joblib
+deployment/bundle/models/model_metadata.json
+deployment/bundle/reports/model_comparison.json
+deployment/bundle/reports/final_test_report.json
 ```
 
-`model_metadata.json` must retain `model.selected`, `features.count`,
-`features.names`, and `decision_threshold.selected_threshold` (`0.46` in the
-deployed baseline). The API never refits the estimator or preprocessor, and
-probabilities remain independent of the threshold. `/model/info` returns a
-sanitized copy of metadata; filesystem paths are reduced to basenames.
+No `model_metadata.json.pre_contract.json`, raw `data`, `artifacts/optimization/optuna_study.db`, `artifacts/optimization/*`, plots, caches, `.joblib` caches, `.env`, `.streamlit`, keys, or secrets. `configs/data.yaml` + `configs/train.yaml` are required at `SMARTPREDICT_CONFIGS_DIR=configs`. Exact names match `configs/train.yaml.artifacts.bundle_files`, `artifacts/models` + `artifacts/reports` overrides, `build_artifact_paths`, `BUNDLE_FILE_LABELS`, `CHECKSUMMED_LABELS`, `load_validated_bundle`. No `model_comparison` inside `models`; use `reports`. Integrity uses original recorded SHA-256 after unchanged copy. No artifact regeneration. Keep artifacts trusted/read-only; integrity != authenticity.
 
-### Health check
+### Render Free backend
 
-Both the Dockerfile and Compose define a health check using the dependency-free
-probe:
+- Root directory repository root; `PYTHON_VERSION=3.13.4`; no full ML training stack beyond pinned `requirements-runtime.txt`.
+- Build command:
 
 ```bash
-python -m smartpredict.deployment.healthcheck
+python -m pip install --upgrade pip
+python -m pip install -r requirements-runtime.txt
+python -m pip install . --no-deps
 ```
 
-The probe calls `GET ${SMARTPREDICT_API_PREFIX}/health` on loopback and requires
-`status == "ok"` and `artifacts_ready == true`. Manual verification:
+- Start command (actual `python -m smartpredict.cli.serve`, `SMARTPREDICT_API_HOST` + `--host 0.0.0.0`, `--port`, no `SMARTPREDICT_API_PORT` assumption):
 
 ```bash
-curl http://localhost:8000/api/v1/health
-docker inspect --format '{{.State.Health.Status}}' smartpredict-api
+python -m smartpredict.cli.serve --host 0.0.0.0 --port ${PORT:-10000}
 ```
 
-### Prediction examples
+`PORT` is platform-provided; `${PORT:-10000}` fallback. `SMARTPREDICT_API_HOST=0.0.0.0`. `SMARTPREDICT_API_PORT` not required in startup because explicit `--port`; `SMARTPREDICT_API_PORT` can still configure direct local `serve` default. `--reload` not production. Backend supports Python3.13. No `uvicorn` app import factory mismatch; `create_app()` used. **Render Free resource/startup/sleep/cold-start limits are not verified.**
 
-The examples below use synthetic records only; they are not real customer rows.
-
-```bash
-curl -X POST http://localhost:8000/api/v1/predict \
-  -H "Content-Type: application/json" \
-  -d @one_raw_customer.json
-
-curl -X POST http://localhost:8000/api/v1/predict/batch \
-  -H "Content-Type: application/json" \
-  -d @batch_raw_customers.json
-```
-
-Both responses include the applied `threshold` of `0.46`. Probabilities remain
-unchanged when the threshold changes; only labels are recomputed as
-`probability >= threshold`.
-
-### Automated deployment tests
-
-`tests/test_deployment/` adds 19 tests using synthetic fixtures and mocks only.
-They cover application import, artifact-contract loading, health, single and
-batch prediction, threshold respect and threshold-independent probabilities,
-metadata path sanitization, missing artifacts, invalid feature metadata,
-`fit`/`fit_transform` never being called during inference, startup/shutdown
-logging, startup failure logging, and the container health probe. No test-set
-data is used.
-
-### Actual Docker validation in this workspace
-
-These are observed results, not estimates:
-
-- `docker compose build api` succeeded after starting the Docker Desktop engine.
-- Docker Hub returned HTTP 403 for the official Python base image; the
-  `mcr.microsoft.com/devcontainers/python:3.11` base was pulled and used.
-- `docker compose up -d api` started `smartpredict-api` with `status=running`,
-  `health=healthy`, `restarts=0`, and a read-only bind mount of the real
-  `artifacts/models` directory.
-- `docker inspect` reported the process user as `app` (UID 10001). A fresh
-  container file listing showed only `/app/configs/data.yaml`,
-  `/app/configs/train.yaml`, and `/app/requirements-runtime.txt` under `/app`,
-  with no model artifacts, datasets, tests, or notebooks copied into the image.
-- `GET /api/v1/health` returned `status=ok`, `artifacts_ready=true`,
-  `model_loaded=true`, `preprocessor_loaded=true`, `model_name=xgboost`.
-- `GET /api/v1/model/info` reported `xgboost`, 45 features,
-  `decision_threshold=0.46`, and only the basename
-  `telco_customer_churn.csv` for `dataset.raw_path`.
-- A synthetic single prediction returned label `0` and probability
-  `0.2727810740470886`. A synthetic batch of two records returned labels
-  `[0, 0]` and probabilities `[0.2727810740470886, 0.10454940050840378]`.
-  Both responses reported threshold `0.46`.
-- `docker stop -t 10 smartpredict-api` produced the application log
-  `SmartPredict API shutdown complete`, Uvicorn's clean shutdown messages, and
-  container exit code `0` with `OOMKilled=false`.
-
-These smoke predictions validate the deployed baseline and saved threshold;
-they are not model-performance results and do not use the test split.
-
-### Production image optimization (current)
-
-The Phase 6 baseline image was measured at **4.11 GB** with
-`docker image ls` (`docker image inspect .Size` reported `1,217,257,697`
-bytes). The optimized image is **1.05 GB** (`279,313,976` bytes by
-`docker image inspect`), a **74.45%** reduction by CLI-reported size. The
-`<1.5 GB` target is met; the preferred `<1 GB` target is not, because the
-CPU ML wheels alone occupy roughly 561 MiB of site-packages (XGBoost 208.4
-MiB, SciPy 106.6 MiB, pandas 70.0 MiB, scikit-learn 45.8 MiB, NumPy 41.9
-MiB). Correctness was not traded for a smaller number.
-
-Optimization changes:
-
-- Both stages use the digest-pinned official Python 3.11 slim image from the
-  accessible MCR Docker Hub mirror instead of a devcontainer image.
-- `requirements-runtime.txt` now pins every direct and required transitive
-  package and is installed with `--no-deps`, so XGBoost's Linux-only
-  `nvidia-nccl-cu12` requirement cannot enter a CPU serving image. CPU import,
-  artifact loading, and inference were validated without it.
-- Removed from the runtime: `nvidia-nccl-cu12`, `GitPython`, `gitdb`, `smmap`,
-  `pip`, `setuptools`, and `wheel`. `setuptools`/`wheel` remain only in the
-  isolated builder stage with pinned versions.
-- SHAP, Matplotlib, Seaborn, Optuna, notebooks, and test/lint packages remain
-  absent from the serving image; they were already absent in Phase 6 and are
-  not used by the API contract.
-- The temporary wheel is deleted after installation, no pip cache is retained,
-  and `.dockerignore` excludes `artifacts/` and `*.whl` from the build context.
-- The non-root `app` user (UID/GID 10001), read-only model mount,
-  configurable `SMARTPREDICT_*` variables, `EXPOSE 8000`, and health check are
-  unchanged.
-
-Fresh-container validation after the optimization:
-
-- `smartpredict-churn-api:optimized` built successfully (image ID
-  `9b692921e15d`) and a fresh container became `healthy` with exit code `0`.
-- `/api/v1/health` reported `model_name=xgboost`, all artifact flags `true`.
-- `/api/v1/model/info` reported `xgboost`, 45 features, threshold `0.46`, and
-  dataset basename `telco_customer_churn.csv`.
-- The same synthetic smoke records produced the exact Phase 6 results:
-  single `[0]` / `[0.2727810740470886]`, batch `[0,0]` /
-  `[0.2727810740470886, 0.10454940050840378]`. No tolerance was needed.
-- Security checks confirmed UID/GID `10001`, mount `Mode:"ro"` / `RW:false`,
-  no project tests/notebooks/raw data/credentials in the image, no GPU or
-  NVIDIA libraries, and only port `8000/tcp` exposed by the image.
-- Host regression suite: `188 passed`; Ruff, Mypy, and `compileall` all
-  exited `0`.
-- All four protected artifact hashes remained byte-identical; no model,
-  preprocessing artifact, threshold, or `final_test_report.json` was modified.
-
-## Optuna optimization and threshold analysis (Phase 5)
-
-`python -m smartpredict.cli.optimize` adds a validation-only tuning phase on top
-of the saved Phase 3 model. It never loads `data/processed/test.csv`, never
-writes `best_model.joblib`, and does not replace the deployed baseline or
-`artifacts/reports/final_test_report.json`. The optimized XGBoost configuration
-is persisted as a comparison candidate because promotion would require a fresh
-isolated test evaluation, which this phase deliberately avoids.
-
-### Workflow and data isolation
-
-1. Load `configs/data.yaml`, `configs/train.yaml`, the saved baseline model,
-   preprocessor, and metadata. Read only `data/processed/train.csv` and
-   `data/processed/validation.csv`.
-2. Validate the configured search space and create or resume a seeded SQLite
-   Optuna study (`TPESampler`, seed 42; `MedianPruner`, 3 startup trials and 2
-   warmup steps). A second run without `--resume` fails explicitly when storage
-   already exists; failed trials are retained and an all-failed study raises a
-   domain error.
-3. Each trial suggests only allow-listed parameters. `StratifiedKFold` (5 folds)
-   partitions training rows; a new preprocessor is built and fitted inside each
-   fold on fold-train rows only, then applied to fold-validation rows. Validation
-   and test splits never enter the objective.
-4. The configured metric is reported raw. Although direction is YAML-configurable,
-   the study objective is always internally maximized; configured minimization
-   metrics are negated for trial scores only.
-5. The best trial's parameters are merged with fixed baseline parameters, the
-   candidate is refit on all training rows, and it is evaluated on validation
-   rows beside the unchanged saved baseline.
-6. Threshold analysis uses baseline validation probabilities over a configured
-   grid that always includes 0.5. The selected cutoff is stored in
-   `model_metadata.json` and used by inference/API label generation;
-   probabilities remain threshold-independent.
-7. Study plots, JSON reports, and the additive metadata update are written under
-   `artifacts/optimization/`.
-
-### Configuration and search spaces
-
-| Optimization key | Value used |
-| --- | --- |
-| `model_type` | `xgboost` (`random_forest` space is also configured but inactive) |
-| `n_trials` / `timeout_seconds` | `12` / `900` seconds |
-| `seed` | `42` (TPE sampler and estimator fallback) |
-| `metric` / `direction` | `roc_auc` / `maximize` |
-| `cv_folds` | `5` stratified folds |
-| `study_name` / `storage_file` | `churn_xgboost_optuna` / `optuna_study.db` |
-| `output_directory` | `artifacts/optimization` |
-| `resume` | `false`; CLI `--resume` is required to reuse storage |
-| `data_directory` | `data/processed` |
-| `train_file` / `validation_file` | `train.csv` / `validation.csv` |
-
-| Threshold key | Value used |
-| --- | --- |
-| `minimum` / `maximum` / `step` | `0.05` / `0.95` / `0.01` |
-| `criterion` | `weighted_score` |
-| `weights` | precision `0.25`, recall `0.50`, F1 `0.25` |
-| `min_precision` | `0.60` |
-| `min_recall` / `min_specificity` | `0.0` / `0.0` |
-
-Active XGBoost search space:
-
-| Parameter | Distribution |
-| --- | --- |
-| `n_estimators` | integer 100–600, step 50 |
-| `max_depth` | integer 3–8 |
-| `learning_rate` | float 0.01–0.20, log scale |
-| `subsample` | float 0.60–1.00, step 0.05 |
-| `colsample_bytree` | float 0.60–1.00, step 0.05 |
-| `min_child_weight` | integer 1–10 |
-| `gamma` | float 0.00–1.00, step 0.05 |
-| `reg_alpha` | float 0.00–1.00, step 0.05 |
-| `reg_lambda` | float 0.50–5.00, step 0.50 |
-
-The optional Random Forest space covers `n_estimators` 200–800 (step 50),
-`max_depth` 5–20, `min_samples_leaf` 1–10, and `max_features` choices
-`sqrt` / `log2`. Only model parameters declared in YAML are suggested; all other
-baseline settings remain fixed.
-
-### Commands
-
-```bash
-python -m smartpredict.cli.optimize --help
-python -m smartpredict.cli.optimize
-python -m smartpredict.cli.optimize --output-dir artifacts/optimization_review
-python -m smartpredict.cli.optimize \
-  --n-trials 20 --timeout-seconds 300 --seed 7 \
-  --metric roc_auc --direction maximize --model-type xgboost --cv-folds 5
-python -m smartpredict.cli.optimize --resume
-```
-
-### Real-data results (Phase 5)
-
-The real run used 4,930 training and 1,056 validation rows from the verified IBM
-Telco dataset.
-
-| Completed | Failed | Pruned | Duration | Best raw CV ROC-AUC |
-| ---: | ---: | ---: | ---: | ---: |
-| 12 | 0 | 0 | 11.36 s | 0.8483459498 |
-
-Best searched parameters (merged with the fixed baseline settings):
-
-| Parameter | Value |
-| --- | ---: |
-| `colsample_bytree` | 0.8 |
-| `gamma` | 0.35 |
-| `learning_rate` | 0.0198524734 |
-| `max_depth` | 3 |
-| `min_child_weight` | 8 |
-| `n_estimators` | 400 |
-| `reg_alpha` | 0.55 |
-| `reg_lambda` | 4.5 |
-| `subsample` | 0.8 |
-
-Validation-only comparison (optimized candidate minus baseline):
-
-| Metric | Baseline | Optimized candidate | Difference |
-| --- | ---: | ---: | ---: |
-| Accuracy | 0.7983 | 0.8011 | +0.0028 |
-| Precision | 0.6414 | 0.6522 | +0.0108 |
-| Recall | 0.5429 | 0.5357 | -0.0071 |
-| F1 | 0.5880 | 0.5882 | +0.0002 |
-| ROC-AUC | 0.8459 | 0.8514 | +0.0055 |
-| Average precision | 0.6431 | 0.6522 | +0.0091 |
-| Brier score (lower better) | 0.1359 | 0.1337 | -0.0022 |
-| Log loss (lower better) | 0.4175 | 0.4111 | -0.0064 |
-
-These are mixed validation results: ROC-AUC, average precision, accuracy, F1,
-Brier score, and log loss moved slightly in a favourable direction, but recall
-decreased. The optimized candidate is **not** the deployed model, and no test
-metric was computed for it.
-
-### Decision-threshold analysis
-
-The configured `weighted_score` balances precision 0.25, recall 0.50, and F1
-0.25 among thresholds satisfying `min_precision: 0.60`. The 0.05–0.95 grid
-produced 91 rows including the preserved 0.5 baseline, of which 49 were
-eligible; no fallback was needed.
-
-| Metric | 0.5 baseline | Selected 0.46 |
-| --- | ---: | ---: |
-| Precision | 0.6414 | 0.6092 |
-| Recall | 0.5429 | 0.5679 |
-| F1 | 0.5880 | 0.5878 |
-| Accuracy | 0.7983 | 0.7888 |
-| Specificity | 0.8905 | 0.8686 |
-| Selection score | 0.5788 | 0.5832 |
-
-Compared with 0.5, the selected cutoff raises recall by 0.0250 but lowers
-precision by 0.0322, accuracy by 0.0095, specificity by 0.0219, and F1 by
-0.0002. It was chosen solely by the configured validation criterion. The saved
-value changes labels through `probability >= threshold`; probabilities
-themselves are unchanged.
-
-### Optimization artifacts
+Render environment variables (secret values manually injected, never printed):
 
 ```text
-artifacts/optimization/
-├── optuna_study.db                  # resumable SQLite study
-├── optuna_study.json                # trial snapshots, best parameters, CV result
-├── best_parameters.json             # searched and merged parameters
-├── optimization_history.png
-├── parameter_importance.png
-├── threshold_analysis.json          # full grid, metrics, selection outcome
-├── threshold_precision_recall.png
-├── threshold_f1.png
-└── model_comparison.json            # validation-only baseline vs candidate
+PYTHON_VERSION=3.13.4
+SMARTPREDICT_ENVIRONMENT=production
+SMARTPREDICT_API_HOST=0.0.0.0
+SMARTPREDICT_API_PREFIX=/api/v1
+SMARTPREDICT_API_KEY=<unique-nonempty-ASCII-secret-injected-by-Render>
+SMARTPREDICT_API_KEY_HEADER=X-API-Key
+SMARTPREDICT_ALLOW_UNAUTHENTICATED=false
+SMARTPREDICT_CONFIGS_DIR=configs
+SMARTPREDICT_MODELS_DIR=deployment/bundle/models
+SMARTPREDICT_REPORTS_DIR=deployment/bundle/reports
+SMARTPREDICT_LOG_LEVEL=INFO
+SMARTPREDICT_LOG_FORMAT=json
+SMARTPREDICT_LOG_TO_FILE=false
+SMARTPREDICT_MAX_REQUEST_BYTES=1000000
+SMARTPREDICT_MAX_BATCH_RECORDS=1000
 ```
 
-`artifacts/models/model_metadata.json` is updated **additively**: the previous
-`final_test` section, model identity, features, and split sizes are retained,
-while new `optimization` and `decision_threshold` sections record the study,
-candidate, CV score, validation metrics, and selected cutoff. A second seeded
-run in a separate output directory was machine-compared with the original: all
-12 trial parameters/values, the best parameters, the best CV score, and the
-selected threshold matched. The `final_test_report.json` SHA-256 remained
-`C9FC11B83BB251A6BF1594E67A3E4F9A7C04190B8DBCD6EDCB43F788F57B5713` before and
-after Phase 5.
+`SMARTPREDICT_API_KEY` required production, no `SMARTPREDICT_ALLOW_UNAUTHENTICATED=true`, no key in URL/logs. `SMARTPREDICT_API_KEY_HEADER=X-API-Key`. `SMARTPREDICT_ARTIFACTS_DIR` not needed when both model/report overrides are set; actual defaults `artifacts`, `artifacts/models`, `artifacts/reports`. No raw data access required. No `SMARTPREDICT_HEALTHCHECK_URL` needed for app, optional manual probe. `SMARTPREDICT_HEALTHCHECK_TIMEOUT_SECONDS=3.0` optional. No `PORT` secret.
 
-## Reproducibility and model versioning
+### Render Docker deployment
 
-- A single `random_seed` setting (default `42`) drives Python and NumPy RNGs;
-  estimator-level `random_state` values come from `configs/train.yaml`, with the
-  experiment seed used as the fallback.
-- The raw dataset fingerprint and split metadata make each run auditable.
-- The selected model and the exact fitted preprocessor are serialized together
-  as separate joblib files and described by `model_metadata.json`.
-- Optuna uses the same seed for the TPE sampler, estimator fallback, and
-  shuffled `StratifiedKFold`; the SQLite study and full trial snapshots make a
-  run resumable and auditable.
-- The threshold grid, criterion, constraints, and selected cutoff are versioned
-  in `model_metadata.json`; inference defaults to 0.5 if the saved field is
-  absent.
+For a Render **Docker web service**, use repository root + `Dockerfile`, no separate pip build/start commands. The image already explicitly includes `deployment/bundle`, runs non-root `app`, binds `0.0.0.0`, and reads platform `PORT`; leave `PORT` Render-provided and do not require `SMARTPREDICT_API_PORT=8000`. `EXPOSE 8000` does not override `PORT`. `CMD ["python", "-m", "smartpredict.cli.serve"]` uses `SMARTPREDICT_API_HOST=0.0.0.0` + `PORT` internally; no force restart. `SMARTPREDICT_API_PREFIX=/api/v1`.
 
-## Roadmap
+Set **Render Health Check Path: `/health/live`**. This minimal public process-liveness endpoint returns only HTTP200 `{"status":"ok"}`, no key, no artifact readiness, no paths/details. It does **not** replace protected `GET /api/v1/health`.
 
-1. ~~Data schema validation, splitting, and reusable preprocessing.~~ Done.
-2. ~~Model registry, training, evaluation, selection, and artifacts.~~ Done.
-3. ~~Provide the real IBM Telco CSV and run the training CLI for real metrics.~~ Done.
-4. ~~SHAP explainability with global, local, and plot outputs.~~ Done.
-5. ~~FastAPI endpoints and HTTP integration tests.~~ Done.
-6. ~~Optuna optimization, validation comparison, and threshold analysis.~~ Done.
-7. ~~Docker image and container-level deployment checks.~~ Done.
+Render environment variables (secret key manually injected, no value here):
 
-## Verification commands used for the Phase 4 and Phase 5 runs
-
-```bash
-python -m smartpredict.cli.prepare_data
-python -m smartpredict.cli.train --overwrite
-python -m smartpredict.cli.explain --overwrite
-python -m smartpredict.cli.optimize --output-dir artifacts/optimization_review
-python -m smartpredict.cli.optimize --resume
-python scripts/inference_smoke.py --limit 3
-python -m pytest
-python -m ruff check src tests
-python -m mypy
-python -m compileall -q src tests
-python -m smartpredict.cli.prepare_data --help
-python -m smartpredict.cli.train --help
-python -m smartpredict.cli.optimize --help
-python -m smartpredict.cli.explain --help
-python -m smartpredict.cli.serve --help
-docker compose build api
-docker compose up -d api
-python -m smartpredict.deployment.healthcheck
-docker compose down
+```text
+PYTHON_VERSION=3.13.4
+SMARTPREDICT_ENVIRONMENT=production
+SMARTPREDICT_API_HOST=0.0.0.0
+SMARTPREDICT_API_PREFIX=/api/v1
+SMARTPREDICT_API_KEY=<unique-nonempty-ASCII-secret-injected-by-Render>
+SMARTPREDICT_API_KEY_HEADER=X-API-Key
+SMARTPREDICT_ALLOW_UNAUTHENTICATED=false
+SMARTPREDICT_MODELS_DIR=/app/deployment/bundle/models
+SMARTPREDICT_REPORTS_DIR=/app/deployment/bundle/reports
+SMARTPREDICT_CONFIGS_DIR=/app/configs
+SMARTPREDICT_LOG_LEVEL=INFO
+SMARTPREDICT_LOG_FORMAT=json
+SMARTPREDICT_LOG_TO_FILE=false
+SMARTPREDICT_MAX_REQUEST_BYTES=1000000
+SMARTPREDICT_MAX_BATCH_RECORDS=1000
 ```
 
-The real-data validation still shows the same split sizes and selection
-(`xgboost` by validation `roc_auc`). `train --overwrite` regenerated the
-candidate validation reports under `artifacts/reports/validation_reports/` and
-the final test report separately. `explain --overwrite` regenerated SHAP
-artifacts under `artifacts/explainability/` from the saved model and
-preprocessor using validation rows only. A real in-process API smoke test
-returned 200 responses for `/api/v1/health`, `/api/v1/model/info`,
-`POST /api/v1/predict`, and `POST /api/v1/predict/batch`. `--overwrite` flags
-were used only because artifacts already existed; overwrite guards remain active
-by default.
+`PORT` is supplied by Render; no `PORT` secret. `SMARTPREDICT_API_PORT` optional fallback only, explicit `--port` overrides. `X-API-Key` same key dashboard. `GET /api/v1/health` requires `X-API-Key`, returns `status=ok`, `artifacts_ready`, `model_loaded`, `preprocessor_loaded`; `GET /api/v1/status` remains protected liveness not readiness. `SMARTPREDICT_HEALTHCHECK_URL` optional internal protected-health override, no key in URL. `POST /api/v1/predict`, `/api/v1/predict/batch`, `GET /api/v1/model/info`, `GET /api/v1/schema`, `GET /api/v1/limits` require `X-API-Key`; no `SMARTPREDICT_ALLOW_UNAUTHENTICATED=true`. App's own `python -m smartpredict.deployment.healthcheck` sends `X-API-Key`. No auth weakening. No production-ready claim.
 
-The Phase 5 run completed 12 trials with no failures and wrote every documented
-optimization artifact. A second seeded run in a separate output directory was
-machine-compared for identical trial parameters/values, best parameters, best CV
-score, and selected threshold. The saved 0.46 cutoff changed 4 of 100 real
-validation labels while leaving probabilities unchanged, and the API returned
-HTTP 200 for all four endpoints with the saved threshold in prediction
-responses. SHAP regeneration and the inference smoke test both succeeded after
-metadata integration. The 169-test suite, Ruff, mypy, `compileall`, and all CLI
-`--help` checks passed; the isolated final test report hash was unchanged.
+### Streamlit Community Cloud dashboard
 
-### Phase 6 verification summary
+Main file **`dashboard/app.py`**; requirements **`dashboard/requirements.txt`**; Python **3.13.4**; lightweight `streamlit`, `httpx==0.28.1`, `pandas`, `pytest`, no ML training stack. App remains `Streamlit → HTTPX Client → FastAPI → SmartPredict Core`, no model artifacts, no preprocessing, no `smartpredict` backend artifacts, no `joblib`/`xgboost`/`scikit-learn`/`optuna`, no direct model inference. No `PYTHONPATH` model path or key in UI.
 
-The final Phase 6 checks were run after all deployment changes:
+Set **Streamlit server-side secrets** (not committed `.streamlit/secrets.toml`, not `st.text_input`, not browser JS):
 
-- `python -m pytest`: **188 passed** (169 prior tests plus 19 synthetic
-  deployment tests), with only pre-existing dependency/experimental warnings.
-- `python -m ruff check src tests`: passed.
-- `python -m mypy`: passed (55 source files).
-- `python -m compileall -q src tests`: passed with no output.
-- All five CLI `--help` commands (`prepare_data`, `train`, `optimize`, `explain`,
-  `serve`) exited successfully.
-- The final Docker rebuild and container health recheck succeeded with
-  `health=healthy`, `model=xgboost`, 45 features, and threshold `0.46`.
+```toml
+SMARTPREDICT_API_BASE_URL = "https://YOUR-RENDER-SERVICE.onrender.com"
+SMARTPREDICT_API_PREFIX = "/api/v1"
+SMARTPREDICT_API_KEY = "<same-unique-key-as-Render>"
+SMARTPREDICT_API_KEY_HEADER = "X-API-Key"
+SMARTPREDICT_CONNECT_TIMEOUT = 5.0
+SMARTPREDICT_READ_TIMEOUT = 30.0
+```
 
-Artifact integrity was verified by comparing SHA-256 values recorded before and
-after Phase 6:
+No trailing `/api/v1` in base URL; `SMARTPREDICT_API_PREFIX` adds it. `X-API-Key` same key; no `SMARTPREDICT_ALLOW_UNAUTHENTICATED` dashboard bypass; no `SMARTPREDICT_MODELS_DIR`; no model secret. `SMARTPREDICT_API_KEY` actual value not recorded. `.streamlit/secrets.toml.example` safe placeholder only. Backend CORS is not relied on for security; `X-API-Key` is sent server-side by HTTPX. `verify_tls=true`, no redirects. No external browser credential exposure.
 
-| Artifact | SHA-256 (same before and after) |
-| --- | --- |
-| `best_model.joblib` | `92B3F6D6975A1582226A3DE16C0C29D1FFF92BD11035D9F54A61B638474000C2` |
-| `preprocessing_pipeline.joblib` | `56166A0A2AC2B0131872AF697A91A8428CBB0803E4CE7734B1C7A08ACDEA448F` |
-| `model_metadata.json` | `7FC7CEFC65F6C906EB65D8E3FC5162D92E71C0453E2E7C4C0245062652BC008F` |
-| `final_test_report.json` | `C9FC11B83BB251A6BF1594E67A3E4F9A7C04190B8DBCD6EDCB43F788F57B5713` |
+### API health check
 
-Local re-evaluation of the saved artifacts on the same synthetic smoke records
-reproduced the container labels and probabilities exactly, confirming that
-Phase 6 did not alter model weights, preprocessing, probabilities, or the saved
-0.46 decision policy. All nine optimization artifacts under
-`artifacts/optimization/` remain present, and `model_metadata.json` still records
-`decision_threshold.selected_threshold = 0.46` with
-`optimized_candidate_deployed = false`.
+Authenticated readiness URL:
 
+```text
+GET https://YOUR-RENDER-SERVICE.onrender.com/api/v1/health
+X-API-Key: <same-secret-not-printed>
+```
+
+Requires `status=ok`, `artifacts_ready=true`, `model_loaded=true`, `preprocessor_loaded=true`. `X-API-Key`, no key query. `GET /api/v1/status` **liveness only, not readiness**. `GET /api/v1/health` no `SMARTPREDICT_ALLOW_UNAUTHENTICATED` bypass. App `python -m smartpredict.deployment.healthcheck` sends `X-API-Key`. **A platform health check that cannot attach `X-API-Key` cannot use `/api/v1/health`; do not weaken auth.** Such platform liveness must use separate `/api/v1/status` only if explicitly intended, while readiness is tested separately with key. No claim Render health-check configuration verified. See `reports/deployment/cloud_deployment_preparation.md`; no production ready.
+
+## Testing
+
+```powershell
+python -B -m pytest -q
+python -B -m pytest dashboard/tests -q
+python -B -m ruff check --no-cache .
+python -B -m mypy --config-file pyproject.toml
+python -B -m compileall -q src tests dashboard
+python -m build --wheel --no-isolation
+```
+
+Additional:
+
+```powershell
+python -B -m pytest -q --cov=smartpredict --cov-report=term-missing
+python -B -m pytest tests\test_documentation.py -q
+python -B -m pytest tests\test_optimization\test_study.py tests\test_optimization\test_optimization_pipeline.py -q -W error::ResourceWarning
+python scripts\inference_smoke.py --limit 3
+```
+
+**Do not suppress warnings.** Current known warnings include upstream pytest `CallSpec2`, Starlette `httpx2`, Optuna experimental/user warnings, Streamlit `use_container_width`, not production failures. Local CI is not remote CI. Current measured historical results and exact latest phase output are in `reports/production_readiness/`; Phase 6 final portfolio report records **actual current** commands/results. No test is removed to make output cleaner.
+
+## Model limitations
+
+- Small historical IBM Telco dataset; no external/future/temporal validation; no customer-group CV; no real-time outcomes; `customerID` no feature.
+- No commercial/causal/fairness/privacy/regulatory validation; no group fairness audit; no monitoring/drift; no production incident process; no guarantee of future performance.
+- **No statistical superiority** vs Logistic Regression; no nested sealed model-selection claim; already-inspected final test cannot prove unbiased future tuning.
+- No calibration model/acceptance; output probability not guaranteed calibrated; no business cost evidence; `.46` not universally optimal.
+- SHAP not causality; explanation not correctness; no silent unknown category; no imputation of raw inference unknown target; no safe automated churn treatment.
+- Artifact integrity/checksum is not authenticity/provenance; external trusted artifact source/signature required; no model signing claim. No secure secret rotation automated.
+- Fresh source checkout needs trusted artifacts; generated artifacts ignored for Git hygiene, not asserted tracked; no fresh Docker reproducibility claim.
+
+## Security considerations
+
+- `X-API-Key`, `SMARTPREDICT_API_KEY_HEADER`, secure required key, `SMARTPREDICT_ALLOW_UNAUTHENTICATED=false`, production rejection of unauthenticated opt-in; no auth weakening.
+- `RequestGuardsMiddleware` body/batch/auth handling; strict raw validation; sanitized 400/401/413/422/500/503 responses; no raw internals/customer data in errors; safe `__repr__`; no secret logging; server-side-only Streamlit config; `verify_tls=True`; no redirects; HTTPX pool close.
+- secure artifact loading, `load_validated_bundle`, schema/version/feature/class/threshold checks, safe path boundary, integrity; trusted read-only artifacts; no untrusted joblib; no artifact authenticity claim.
+- `.gitignore`, `.dockerignore`, no `.env`/`.streamlit` secrets in images; no secrets in docs/screenshots/CSV; no credential printing; no automatic history rewrite/rotation; no external penetration test.
+- no CORS broadening, no debug, no unauthenticated production; no claims of TLS termination/rate limiting/WAF/DDoS/audit/fairness. Deployment still needs TLS, network policy, human auth review, incident response, monitoring. `X-API-Key` alone is not full production security.
+- Local `.streamlit/secrets.toml` presence does not prove key rotation. **Real credential rotation and Git-history secret remediation require manual verification; no production-ready claim.** See `docs` and `reports/production_readiness/final_security_audit.md`.
+
+## Known limitations
+
+- Docker daemon/current runtime, remote GitHub Actions, actual image secrets, secret rotation, external security testing **not verified**.
+- No license chosen; no release/publication; no remote setting changed; no commit/push performed.
+- No Streamlit Docker service; no production screenshots hiding secrets claim; no automated deployment; no monitoring; no model registry/rollback.
+- No performance/soak/concurrency/cross-platform guarantee; no future-data revalidation; no full accessibility/WCAG certification; no manual screen-reader audit.
+- Existing warnings retained; no `production-ready` declaration. Existing generated caches/artifacts not removed in Phase 1. See `final_security_audit.md`, `docker_runtime_verification.md`, `final_operational_verification.md`, `reports/deployment/cloud_deployment_preparation.md`.
+
+## Future improvements
+
+Prioritize fresh sealed external validation; temporal/group splits; fairness/privacy/PII review; calibration on separate validation with frozen test; business-cost analysis; drift/monitoring; human review; model registry/versioning/signing/rollback; structured audit logs; containerized Streamlit if needed; actual Docker/CI verification; secret rotation; load/soak testing; accessibility; **choose license only with user authorization**. Do not add dependencies or production features without tests. Do not retune `.46` on current final test.
+
+## Documentation and evidence
+
+- [Architecture](docs/architecture.md)
+- [Model evaluation](docs/model_evaluation.md)
+- [API](docs/api.md)
+- [Streamlit dashboard](docs/dashboard.md)
+- [Docker](docs/docker.md)
+- [Phase reports](reports/production_readiness/)
+- [Final operational verification](reports/production_readiness/final_operational_verification.md)
+- [Final security audit](reports/production_readiness/final_security_audit.md)
+- [Docker runtime verification](reports/production_readiness/docker_runtime_verification.md)
+- [Cloud deployment preparation](reports/deployment/cloud_deployment_preparation.md)

@@ -1,5 +1,9 @@
-# ---------- Base: pinned production Python image from the accessible MCR Docker Hub mirror ----------
-ARG PYTHON_IMAGE=mcr.microsoft.com/mirror/docker/library/python@sha256:2c5bc243b1cc47985ee4fb768bb0bbd4490481c5d0897a62da31b7f30b7304a7
+# ---------- Base: pinned Python 3.13 image from Microsoft Container Registry ----------
+# The saved artifact contract requires Python major/minor 3.13. The MCR Docker
+# Hub mirror only exposes Python <= 3.11 tags, so the MCR devcontainers Python
+# 3.13 image is pinned by digest. Its config reports PYTHON_VERSION=3.13.18.
+ARG PYTHON_MAJOR_MINOR=3.13
+ARG PYTHON_IMAGE=mcr.microsoft.com/devcontainers/python@sha256:b4fbd7b45558b3b62ef2d19dd218261a14a11b4d1c5c2cd67236ecf3c8b3556d
 
 # ---------- Builder: compile the package wheel without development extras ----------
 FROM ${PYTHON_IMAGE} AS builder
@@ -11,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /build
 
 RUN python -m pip install --no-cache-dir --upgrade \
-    pip==24.0 \
+    pip==25.3 \
     setuptools==83.0.0 \
     wheel==0.46.3
 
@@ -37,7 +41,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SMARTPREDICT_API_PREFIX=/api/v1 \
     SMARTPREDICT_CONFIGS_DIR=/app/configs \
     SMARTPREDICT_ARTIFACTS_DIR=/app/artifacts \
-    SMARTPREDICT_MODELS_DIR=/app/artifacts/models \
+    SMARTPREDICT_MODELS_DIR=/app/deployment/bundle/models \
+    SMARTPREDICT_REPORTS_DIR=/app/deployment/bundle/reports \
     SMARTPREDICT_LOG_FORMAT=json \
     SMARTPREDICT_LOG_LEVEL=INFO \
     SMARTPREDICT_LOG_TO_FILE=false
@@ -55,11 +60,13 @@ RUN python -m pip install --no-cache-dir --no-deps /tmp/*.whl \
     && python -m pip uninstall -y pip setuptools wheel
 
 COPY configs ./configs
+COPY deployment/bundle/models ./deployment/bundle/models
+COPY deployment/bundle/reports ./deployment/bundle/reports
 
 RUN groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --create-home --home-dir /app \
         --shell /usr/sbin/nologin app \
-    && mkdir -p /app/artifacts/models \
+    && mkdir -p /app/artifacts/models /app/artifacts/reports \
     && chown -R app:app /app
 
 USER app

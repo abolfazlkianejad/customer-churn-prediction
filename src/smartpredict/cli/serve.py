@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Sequence
 
 import uvicorn
@@ -21,7 +22,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--host", default=settings.api_host, help="Bind address.")
     parser.add_argument(
-        "--port", type=int, default=settings.api_port, help="Bind port."
+        "--port",
+        type=int,
+        default=int(os.environ.get("PORT") or settings.api_port),
+        help="Bind port; platform PORT is used when --port is omitted.",
     )
     parser.add_argument(
         "--reload",
