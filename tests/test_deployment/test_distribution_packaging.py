@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
+import inspect
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from setuptools.build_meta import build_wheel
@@ -47,6 +50,43 @@ def test_actual_wheel_contains_all_smartpredict_modules(
     assert "Name: smartpredict" in metadata
     assert "Version: 0.1.0" in metadata
     assert "Requires-Python: >=3.13" in metadata
+
+
+def test_cached_artifacts_signature_matches_app_call_sites(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prevent app/dependency drift on model, report, and config directories."""
+    app_module = importlib.import_module("smartpredict.api.app")
+    dependencies = importlib.import_module("smartpredict.api.dependencies")
+    parameters = inspect.signature(dependencies._cached_artifacts).parameters
+
+    assert list(parameters) == ["models_dir", "reports_dir", "configs_dir"]
+    assert parameters["models_dir"].default is inspect.Parameter.empty
+    assert parameters["reports_dir"].default is None
+    assert parameters["configs_dir"].default is None
+    assert app_module._cached_artifacts is dependencies._cached_artifacts
+    assert inspect.getfile(inspect.unwrap(dependencies._cached_artifacts)).endswith(
+        "smartpredict/api/dependencies.py"
+    ) or inspect.getfile(inspect.unwrap(dependencies._cached_artifacts)).endswith(
+        "smartpredict\\api\\dependencies.py"
+    )
+
+    captured: dict[str, object] = {}
+    sentinel = object()
+
+    def fake_load_model_artifacts(**kwargs: object) -> Any:
+        captured.update(kwargs)
+        return sentinel
+
+    monkeypatch.setattr(dependencies, "load_model_artifacts", fake_load_model_artifacts)
+    dependencies._cached_artifacts.cache_clear()
+    try:
+        result = dependencies._cached_artifacts("models", "reports", "configs")
+    finally:
+        dependencies._cached_artifacts.cache_clear()
+
+    assert result is sentinel
+    assert captured["models_dir"] == Path("models")
 
 
 def test_dockerignore_does_not_exclude_smartpredict_data_or_required_bundle() -> None:

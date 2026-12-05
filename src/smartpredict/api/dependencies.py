@@ -38,8 +38,12 @@ class ModelArtifacts:
 
 
 @lru_cache(maxsize=4)
-def _cached_artifacts(models_dir: str) -> ModelArtifacts:
-    """Load and cache artifacts for one model directory."""
+def _cached_artifacts(
+    models_dir: str,
+    reports_dir: str | None = None,
+    configs_dir: str | None = None,
+) -> ModelArtifacts:
+    """Load and cache artifacts for one model/report/config directory tuple."""
     return load_model_artifacts(models_dir=Path(models_dir))
 
 
