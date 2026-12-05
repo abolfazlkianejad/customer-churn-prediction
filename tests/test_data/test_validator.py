@@ -11,7 +11,7 @@ import pytest
 from smartpredict.config.schema import DatasetSpec
 from smartpredict.core.exceptions import DataValidationError
 from smartpredict.data.schema import DatasetSchema
-from smartpredict.data.validation import validate_dataset
+from smartpredict.data.validation import Severity, validate_dataset
 
 
 def test_valid_dataset_has_only_blank_charge_warnings(
@@ -123,6 +123,30 @@ def test_unexpected_categorical_value(
     )
     assert error.column == "InternetService"
     assert "Satellite" in error.examples
+
+
+def test_unknown_gender_is_unexpected_category_error(
+    synthetic_frame: pd.DataFrame, dataset_schema: DatasetSchema
+) -> None:
+    """Unknown gender is a blocking error and the invalid row remains present."""
+    frame = synthetic_frame.iloc[[0]].copy()
+    frame.loc[frame.index[0], "gender"] = "Unknown"
+
+    coerced, report = validate_dataset(
+        frame, dataset_schema, require_target=False
+    )
+
+    error = next(
+        issue
+        for issue in report.errors
+        if issue.code == "UNEXPECTED_CATEGORY" and issue.column == "gender"
+    )
+    assert error.severity is Severity.ERROR
+    assert error.affected_rows == 1
+    assert error.examples == ("Unknown",)
+    assert not report.is_valid
+    assert len(coerced) == len(frame)
+    assert coerced.loc[frame.index[0], "gender"] == "Unknown"
 
 
 def test_invalid_target_value(

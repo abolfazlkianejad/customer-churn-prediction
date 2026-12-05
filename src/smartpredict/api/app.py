@@ -126,7 +126,11 @@ def _register_error_handlers(app: FastAPI) -> None:
 
     def server_error(request: Request, exc: Exception) -> JSONResponse:
         """Report unexpected errors without exposing internals."""
-        logger.exception("Unhandled application error at %s", request.url.path)
+        logger.error(
+            "Unhandled application error at %s",
+            request.url.path,
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
         return _error(
             500,
             {

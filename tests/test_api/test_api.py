@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -14,9 +15,11 @@ from fastapi.testclient import TestClient
 
 from smartpredict.api.app import create_app
 from smartpredict.api.dependencies import ModelArtifacts, get_artifacts
+from smartpredict.api.routes import endpoints
 from smartpredict.config.schema import CandidateModelConfig
 from smartpredict.config.settings import Settings
-from smartpredict.core.exceptions import ArtifactError
+from smartpredict.core.exceptions import ArtifactError, PredictionError
+from smartpredict.core.logging import JsonFormatter
 from smartpredict.features.preprocessor import prepare_features_frame
 from smartpredict.models.training import TrainingService
 
@@ -201,6 +204,117 @@ def test_api_prefix_is_configurable(
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.get("/v2/health").status_code == 200
         assert client.get("/api/v1/health").status_code == 404
+
+
+@pytest.mark.parametrize("invalid_index", [0, 1, 2])
+def test_batch_unknown_gender_rejects_entire_batch_without_partial_output(
+    prepared_training_data: dict[str, Any], invalid_index: int
+) -> None:
+    """Unknown gender rejects the whole batch at any position, never partial output."""
+    artifacts = _artifacts(prepared_training_data)
+    app = create_app(
+        settings=Settings(_env_file=None, allow_unauthenticated=True)
+    )
+    app.dependency_overrides[get_artifacts] = lambda: artifacts
+    records = _raw_records(prepared_training_data["split"].validation, 3)
+    records[invalid_index]["gender"] = "Unknown"
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post(
+            "/api/v1/predict/batch", json={"records": records}
+        )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["detail"]["code"] == "validation_failed"
+    assert set(payload) == {"detail"}
+    for field in (
+        "labels",
+        "probabilities",
+        "customer_ids",
+        "n_records",
+        "threshold",
+    ):
+        assert field not in payload
+
+
+@pytest.mark.parametrize("gender", ["Female", "Male"])
+def test_batch_accepts_valid_gender_values(
+    client: TestClient, prepared_training_data: dict[str, Any], gender: str
+) -> None:
+    """Known gender values continue to produce a valid batch prediction."""
+    record = _raw_records(prepared_training_data["split"].validation, 1)[0]
+    record["gender"] = gender
+
+    response = client.post(
+        "/api/v1/predict/batch", json={"records": [record]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["n_records"] == 1
+
+
+def test_generic_prediction_error_stays_500_and_logs_original_exception(
+    prepared_training_data: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Generic inference failures stay safe HTTP 500 and retain original logs."""
+    artifacts = _artifacts(prepared_training_data)
+    app = create_app(
+        settings=Settings(_env_file=None, allow_unauthenticated=True)
+    )
+    app.dependency_overrides[get_artifacts] = lambda: artifacts
+    record = _raw_records(prepared_training_data["split"].validation, 1)[0]
+
+    def failing_prediction(*args: object, **kwargs: object) -> None:
+        msg = "synthetic boom"
+        raise PredictionError(msg)
+
+    monkeypatch.setattr(endpoints, "predict_from_raw", failing_prediction)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="smartpredict.api.app"),
+        TestClient(app, raise_server_exceptions=False) as client,
+    ):
+        response = client.post(
+            "/api/v1/predict/batch", json={"records": [record]}
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": {
+            "code": "internal_error",
+            "message": "Internal application error.",
+        }
+    }
+    assert "synthetic boom" not in response.text
+    assert "Traceback" not in response.text
+
+    log_records = [
+        log_record
+        for log_record in caplog.records
+        if log_record.name == "smartpredict.api.app"
+        and log_record.getMessage().startswith("Unhandled application error at ")
+    ]
+    assert log_records
+    log_record = log_records[0]
+    assert log_record.exc_info is not None
+    exception_type, exception, traceback = log_record.exc_info
+    assert exception_type is PredictionError
+    assert isinstance(exception, PredictionError)
+    assert str(exception) == "synthetic boom"
+    assert traceback is not None
+
+    rendered = logging.Formatter().formatException(log_record.exc_info)
+    assert "PredictionError" in rendered
+    assert "synthetic boom" in rendered
+    assert "Traceback (most recent call last)" in rendered
+    assert "NoneType: None" not in rendered
+
+    json_payload = json.loads(JsonFormatter().format(log_record))
+    assert json_payload["exception"] == rendered
+    assert "NoneType: None" not in json_payload["exception"]
 
 
 DISCOVERY_PATHS = (

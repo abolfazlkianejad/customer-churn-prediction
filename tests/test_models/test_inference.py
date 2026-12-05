@@ -14,7 +14,11 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from smartpredict.config.loader import load_dataset_spec, load_training_config
 from smartpredict.config.schema import CandidateModelConfig
-from smartpredict.core.exceptions import PredictionError
+from smartpredict.core.exceptions import (
+    DataValidationError,
+    PredictionError,
+    PredictionValidationError,
+)
 from smartpredict.models.artifacts import build_artifact_paths
 from smartpredict.models.inference import predict_from_raw
 from smartpredict.models.training import TrainingService
@@ -121,6 +125,45 @@ def test_inference_rejects_invalid_categories(
 
     with pytest.raises(PredictionError, match="failed validation"):
         predict_from_raw(raw, spec, preprocessor, model)
+
+
+def test_unknown_gender_raises_prediction_validation_error_before_preprocessing(
+    prepared_training_data: dict[str, Any],
+    synthetic_frame: pd.DataFrame,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unknown gender raises a domain validation error before any model work."""
+    spec = prepared_training_data["spec"]
+    model, preprocessor = _fitted_bundle(prepared_training_data, tmp_path)
+    raw = synthetic_frame[list(spec.expected_columns)].head(3).copy()
+    raw.loc[raw.index[1], "gender"] = "Unknown"
+    called: list[str] = []
+
+    def forbidden(name: str):
+        """Return a spy that records and rejects any downstream call."""
+
+        def fail(*args: object, **kwargs: object) -> None:
+            called.append(name)
+            msg = f"{name} must not be called for invalid input"
+            raise AssertionError(msg)
+
+        return fail
+
+    monkeypatch.setattr(
+        preprocessor, "transform", forbidden("preprocessor.transform")
+    )
+    monkeypatch.setattr(model, "predict", forbidden("model.predict"))
+    monkeypatch.setattr(model, "predict_proba", forbidden("model.predict_proba"))
+
+    with pytest.raises(
+        PredictionValidationError, match="failed validation"
+    ) as exc_info:
+        predict_from_raw(raw, spec, preprocessor, model)
+
+    assert isinstance(exc_info.value.__cause__, DataValidationError)
+    assert "UNEXPECTED_CATEGORY" in str(exc_info.value.__cause__)
+    assert called == []
 
 
 @pytest.mark.parametrize("drop_target", [False, True])

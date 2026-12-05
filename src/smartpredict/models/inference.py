@@ -10,7 +10,7 @@ from sklearn.base import ClassifierMixin
 from sklearn.compose import ColumnTransformer
 
 from smartpredict.config.schema import DatasetSpec
-from smartpredict.core.exceptions import PredictionError
+from smartpredict.core.exceptions import PredictionError, PredictionValidationError
 from smartpredict.data.schema import DatasetSchema
 from smartpredict.data.validation import validate_dataset
 from smartpredict.features.preprocessor import prepare_features_frame
@@ -55,9 +55,10 @@ def predict_from_raw(
         feature names, the record count, and the applied threshold.
 
     Raises:
-        PredictionError: If validation, transformation, or prediction fails,
-            if the threshold is invalid, or if the identifier leaked into the
-            transformed features.
+        PredictionValidationError: If the raw records violate the dataset
+            contract.
+        PredictionError: If transformation, prediction, threshold validation,
+            or the identifier-leak check fails.
 
     """
     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
@@ -78,7 +79,7 @@ def predict_from_raw(
         report.raise_if_invalid()
     except Exception as exc:
         msg = f"Inference records failed validation: {exc}"
-        raise PredictionError(msg) from exc
+        raise PredictionValidationError(msg) from exc
 
     try:
         prepared = prepare_features_frame(coerced, spec)
