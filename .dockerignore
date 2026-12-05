@@ -37,8 +37,8 @@ notebooks
 tests
 .ipynb_checkpoints
 
-# Datasets and local stores must never enter the image
-data
+# Datasets and local stores must never enter the image; preserve src/smartpredict/data.
+/data
 *.csv
 *.parquet
 *.feather
@@ -50,6 +50,8 @@ data
 .env
 .env.*
 !.env.example
+.streamlit
+dashboard
 
 # Logs, temporary files, and OS files
 *.log
@@ -63,6 +65,10 @@ Thumbs.db
 # Development-only files
 scripts
 requirements-dev.txt
+
+# Generated reports and documentation are not required by the inference image.
+reports
+docs
 
 # Model artifacts are supplied at runtime through a read-only bind mount.
 artifacts

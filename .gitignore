@@ -1,8 +1,9 @@
 # Version control and editor state
 .gitattributes
-.github/
 .idea/
 .vscode/
+*.swo
+*~
 
 # Virtual environments
 .venv/
@@ -34,8 +35,8 @@ junit.xml
 notebooks/
 .ipynb_checkpoints/
 
-# Raw and processed data must never be committed
-data/
+# Raw and processed data must never be committed; preserve src/smartpredict/data.
+/data/
 *.csv
 *.parquet
 *.feather
@@ -50,6 +51,10 @@ artifacts/
 .env
 .env.*
 !.env.example
+
+# Streamlit secrets; only the example template is committed
+.streamlit/secrets.toml
+!.streamlit/secrets.toml.example
 
 # Logs, temporary files, and OS files
 *.log
