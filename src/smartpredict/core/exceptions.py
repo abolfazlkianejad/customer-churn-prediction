@@ -47,6 +47,10 @@ class PredictionError(SmartPredictError):
     """Raised when inference cannot be completed."""
 
 
+class PredictionValidationError(PredictionError):
+    """Raised when raw inference input violates the dataset contract."""
+
+
 class ExplainabilityError(SmartPredictError):
     """Raised when model explanations cannot be generated or persisted."""
 

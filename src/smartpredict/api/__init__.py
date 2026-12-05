@@ -1,6 +1,11 @@
-"""FastAPI serving layer."""
+"""FastAPI serving layer.
 
-from smartpredict.api.app import app, create_app
+The application object is created explicitly through
+:func:`smartpredict.api.app.create_app`; importing this package never loads
+artifacts or constructs an application.
+"""
+
+from smartpredict.api.app import create_app
 from smartpredict.api.dependencies import ModelArtifacts, load_model_artifacts
 
-__all__ = ["ModelArtifacts", "app", "create_app", "load_model_artifacts"]
+__all__ = ["ModelArtifacts", "create_app", "load_model_artifacts"]

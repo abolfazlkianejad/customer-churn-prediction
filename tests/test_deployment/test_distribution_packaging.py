@@ -10,26 +10,25 @@ from setuptools.build_meta import build_wheel
 
 from smartpredict.core.paths import PROJECT_ROOT
 
-REQUIRED_PACKAGE_MODULES = (
-    "smartpredict/__init__.py",
-    "smartpredict/data/__init__.py",
-    "smartpredict/data/schema.py",
-    "smartpredict/data/loader.py",
-    "smartpredict/data/validation.py",
-    "smartpredict/data/splitter.py",
-    "smartpredict/data/pipeline.py",
-    "smartpredict/models/inference.py",
-    "smartpredict/api/app.py",
-)
-
 
 def test_actual_wheel_contains_all_smartpredict_modules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Build a real wheel; fail if smartpredict.data is omitted again."""
+    """Build a real wheel; fail if any source module is omitted again."""
     output = tmp_path / "wheels"
     output.mkdir()
     monkeypatch.chdir(PROJECT_ROOT)
+    source_root = PROJECT_ROOT / "src" / "smartpredict"
+    source_modules = {
+        f"smartpredict/{path.relative_to(source_root).as_posix()}"
+        for path in source_root.rglob("*.py")
+        if "__pycache__" not in path.parts
+    }
+
+    # This module is imported by tracked smartpredict.api.app but must also be
+    # present as real source; wheel build success alone is not enough.
+    assert (source_root / "api" / "errors.py").is_file()
+    assert "smartpredict/api/errors.py" in source_modules
 
     wheel_name = build_wheel(str(output))
     wheel_path = output / wheel_name
@@ -37,7 +36,8 @@ def test_actual_wheel_contains_all_smartpredict_modules(
 
     with zipfile.ZipFile(wheel_path) as archive:
         names = set(archive.namelist())
-        missing = sorted(set(REQUIRED_PACKAGE_MODULES) - names)
+        assert "smartpredict/api/errors.py" in names
+        missing = sorted(source_modules - names)
         assert not missing
         metadata_name = next(
             name for name in names if name.endswith(".dist-info/METADATA")
