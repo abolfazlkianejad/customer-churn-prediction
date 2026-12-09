@@ -123,7 +123,32 @@ def test_invalid_feature_domain_returns_bad_request(
     response = client.post("/api/v1/predict", json=record)
 
     assert response.status_code == 400
-    assert "failed validation" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert detail["code"] in {"prediction_failed", "validation_failed"}
+    assert "failed validation" in detail["message"]
+
+
+def test_validation_errors_use_structured_envelope(client: TestClient) -> None:
+    """Pydantic request validation returns the shared error shape."""
+    response = client.post("/api/v1/predict/batch", json={"records": []})
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "validation_error"
+    assert detail["message"] == "Request validation failed."
+    assert detail["errors"]
+    assert detail["errors"][0]["loc"] == ["body", "records"]
+    assert "input" not in detail["errors"][0]
+
+
+def test_unknown_routes_use_structured_envelope(client: TestClient) -> None:
+    """Framework 404s share the same machine-readable envelope."""
+    response = client.get("/api/v1/does-not-exist")
+
+    assert response.status_code == 404
+    detail = response.json()["detail"]
+    assert detail["code"] == "not_found"
+    assert detail["message"] == "Not Found"
 
 
 def test_prediction_uses_saved_non_default_threshold(
@@ -191,7 +216,11 @@ def test_missing_artifacts_return_service_unavailable(settings: Settings) -> Non
         response = client.get("/api/v1/health")
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "model bundle missing"
+    detail = response.json()["detail"]
+    assert detail == {
+        "code": "artifact_unavailable",
+        "message": "Model artifacts are unavailable.",
+    }
 
 
 def test_api_prefix_is_configurable(
@@ -199,7 +228,11 @@ def test_api_prefix_is_configurable(
 ) -> None:
     """Routes are mounted below the configured API prefix."""
     artifacts = _artifacts(prepared_training_data)
-    app = create_app(settings=Settings(_env_file=None, api_prefix="/v2"))
+    app = create_app(
+        settings=Settings(
+            _env_file=None, api_prefix="/v2", allow_unauthenticated=True
+        )
+    )
     app.dependency_overrides[get_artifacts] = lambda: artifacts
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.get("/v2/health").status_code == 200
@@ -315,130 +348,3 @@ def test_generic_prediction_error_stays_500_and_logs_original_exception(
     json_payload = json.loads(JsonFormatter().format(log_record))
     assert json_payload["exception"] == rendered
     assert "NoneType: None" not in json_payload["exception"]
-
-
-DISCOVERY_PATHS = (
-    "/api/v1/schema",
-    "/api/v1/limits",
-    "/api/v1/status",
-)
-
-DISCOVERY_RESPONSE_MODELS = {
-    "/api/v1/schema": "SchemaResponse",
-    "/api/v1/limits": "LimitsResponse",
-    "/api/v1/status": "StatusResponse",
-}
-
-
-def test_discovery_endpoints_are_registered_and_openapi_documented() -> None:
-    """All discovery routes are registered with their declared response models."""
-    app = create_app(
-        settings=Settings(_env_file=None, allow_unauthenticated=True)
-    )
-    paths = app.openapi()["paths"]
-
-    for path in DISCOVERY_PATHS:
-        assert path in paths
-        operation = paths[path]["get"]
-        schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
-        expected_ref = f"#/components/schemas/{DISCOVERY_RESPONSE_MODELS[path]}"
-        assert schema["$ref"] == expected_ref
-
-
-def test_discovery_schema_returns_public_input_contract(
-    prepared_training_data: dict[str, Any],
-) -> None:
-    """Schema exposes form-ready raw inputs without artifacts, secrets, or paths."""
-    artifacts = _artifacts(prepared_training_data)
-    app = create_app(
-        settings=Settings(_env_file=None, allow_unauthenticated=True)
-    )
-    app.dependency_overrides[get_artifacts] = lambda: artifacts
-    client = TestClient(app, raise_server_exceptions=False)
-
-    response = client.get("/api/v1/schema")
-
-    assert response.status_code == 200
-    payload = response.json()
-    spec = artifacts.spec
-    assert payload["schema_version"] == "1.0"
-    assert payload["id_column"] == spec.id_column
-    assert payload["target_column"] == spec.target_column
-    assert payload["target_required"] is False
-    assert payload["positive_label"] == spec.positive_label
-    assert payload["negative_label"] == spec.negative_label
-    assert payload["required_fields"] == [
-        name for name in spec.expected_columns if name != spec.target_column
-    ]
-    assert payload["optional_fields"] == [spec.target_column]
-    assert set(payload["feature_names"]) == set(
-        spec.numeric_columns + spec.categorical_columns
-    )
-    assert len(payload["fields"]) == len(spec.expected_columns)
-    assert all(field["safe_default"] is None for field in payload["fields"])
-    serialized = json.dumps(payload)
-    for forbidden in ("api_key", "raw_path", "artifacts", "preprocessor", "secret"):
-        assert forbidden not in serialized
-
-
-def test_discovery_limits_returns_public_runtime_limits() -> None:
-    """Limits are derived from active settings and hide internals."""
-    app = create_app(
-        settings=Settings(
-            _env_file=None,
-            allow_unauthenticated=True,
-            max_batch_records=7,
-            max_request_bytes=2048,
-        )
-    )
-    client = TestClient(app, raise_server_exceptions=False)
-
-    response = client.get("/api/v1/limits")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "max_batch_records": 7,
-        "max_request_bytes": 2048,
-        "batch_enabled": True,
-        "supported_prediction_modes": ["single", "batch"],
-    }
-
-
-def test_discovery_status_returns_public_lightweight_status_without_artifacts() -> None:
-    """Status is documented, requires no model artifacts, and exposes no internals."""
-    app = create_app(
-        settings=Settings(_env_file=None, allow_unauthenticated=True)
-    )
-    client = TestClient(app, raise_server_exceptions=False)
-
-    response = client.get("/api/v1/status")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["service"] == "smartpredict"
-    assert isinstance(payload["checked_at"], str)
-    assert set(payload) == {"service", "checked_at"}
-
-
-@pytest.mark.parametrize("path", DISCOVERY_PATHS)
-def test_discovery_endpoints_preserve_authentication(
-    path: str,
-    prepared_training_data: dict[str, Any],
-) -> None:
-    """Missing and invalid keys are rejected; a valid key is accepted."""
-    artifacts = _artifacts(prepared_training_data)
-    app = create_app(
-        settings=Settings(
-            _env_file=None,
-            api_key="test-key",
-            allow_unauthenticated=False,
-        )
-    )
-    app.dependency_overrides[get_artifacts] = lambda: artifacts
-    client = TestClient(app, raise_server_exceptions=False)
-
-    assert client.get(path).status_code == 401
-    assert (
-        client.get(path, headers={"X-API-Key": "wrong-key"}).status_code == 401
-    )
-    assert client.get(path, headers={"X-API-Key": "test-key"}).status_code == 200

@@ -8,19 +8,24 @@ services:
     restart: unless-stopped
     environment:
       SMARTPREDICT_ENVIRONMENT: production
+      SMARTPREDICT_API_KEY: ${SMARTPREDICT_API_KEY:?Set SMARTPREDICT_API_KEY in .env before production deployment}
+      SMARTPREDICT_ALLOW_UNAUTHENTICATED: "false"
+      SMARTPREDICT_API_KEY_HEADER: ${SMARTPREDICT_API_KEY_HEADER:-X-API-Key}
       SMARTPREDICT_API_HOST: 0.0.0.0
       SMARTPREDICT_API_PORT: ${SMARTPREDICT_API_PORT:-8000}
       SMARTPREDICT_API_PREFIX: ${SMARTPREDICT_API_PREFIX:-/api/v1}
       SMARTPREDICT_CONFIGS_DIR: /app/configs
       SMARTPREDICT_ARTIFACTS_DIR: /app/artifacts
       SMARTPREDICT_MODELS_DIR: /app/artifacts/models
+      SMARTPREDICT_REPORTS_DIR: /app/artifacts/reports
       SMARTPREDICT_LOG_FORMAT: json
       SMARTPREDICT_LOG_LEVEL: ${SMARTPREDICT_LOG_LEVEL:-INFO}
       SMARTPREDICT_LOG_TO_FILE: "false"
     ports:
       - "${SMARTPREDICT_API_PORT:-8000}:${SMARTPREDICT_API_PORT:-8000}"
     volumes:
-      - ${SMARTPREDICT_HOST_MODELS_DIR:-./artifacts/models}:/app/artifacts/models:ro
+      - "${SMARTPREDICT_HOST_MODELS_DIR:-./artifacts/models}:/app/artifacts/models:ro"
+      - "${SMARTPREDICT_HOST_REPORTS_DIR:-./artifacts/reports}:/app/artifacts/reports:ro"
     healthcheck:
       test: ["CMD", "python", "-m", "smartpredict.deployment.healthcheck"]
       interval: 30s

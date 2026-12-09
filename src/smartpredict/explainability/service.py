@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import joblib
 import matplotlib
 
 matplotlib.use("Agg")
@@ -19,19 +18,19 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from sklearn.compose import ColumnTransformer  # noqa: E402
 
-from smartpredict.config.loader import load_dataset_spec, load_training_config
+from smartpredict.config.loader import load_training_config
 from smartpredict.config.schema import (
     DatasetSpec,
     ExplainabilityMethod,
     TrainingConfig,
 )
-from smartpredict.core.exceptions import ExplainabilityError
+from smartpredict.core.exceptions import ArtifactError, ExplainabilityError
 from smartpredict.core.logging import get_logger
 from smartpredict.core.paths import resolve_path
 from smartpredict.data.schema import DatasetSchema
 from smartpredict.data.validation import validate_dataset
 from smartpredict.features.preprocessor import prepare_features_frame
-from smartpredict.models.artifacts import build_artifact_paths
+from smartpredict.models.loader import load_validated_bundle
 from smartpredict.models.prediction import generate_predictions
 
 logger = get_logger(__name__)
@@ -136,7 +135,6 @@ def load_explanation_inputs(
     No model or transformer is fitted here; all objects are loaded from the
     artifacts written by the completed Phase 3 training run.
     """
-    spec = load_dataset_spec(data_config)
     config = load_training_config(data_config, train_config)
     settings = config.explainability
     if not settings.enabled:
@@ -146,30 +144,25 @@ def load_explanation_inputs(
         msg = f"Unsupported explanation method: {settings.method!r}."
         raise ExplainabilityError(msg)
 
-    paths = build_artifact_paths(
-        config.artifacts, models_dir=models_dir, reports_dir=reports_dir
-    )
-    for label in ("best_model", "preprocessor", "metadata"):
-        if not paths[label].is_file():
-            msg = (
-                f"Missing explanation prerequisite '{label}' at "
-                f"{paths[label]}. Run the training workflow first."
-            )
-            raise ExplainabilityError(msg)
-
     try:
-        model = joblib.load(paths["best_model"])
-        preprocessor = joblib.load(paths["preprocessor"])
-    except Exception as exc:  # noqa: BLE001
-        msg = f"Could not load saved model artifacts: {exc}"
+        bundle = load_validated_bundle(
+            data_config=data_config,
+            train_config=train_config,
+            models_dir=models_dir,
+            reports_dir=reports_dir,
+        )
+    except ArtifactError as exc:
+        msg = f"Could not load validated model artifacts: {exc}"
         raise ExplainabilityError(msg) from exc
-    metadata = _read_json(paths["metadata"])
 
-    selected = metadata.get("model", {}).get("selected")
-    if selected is not None and selected != "xgboost":
+    paths = bundle.paths
+    model = bundle.model
+    preprocessor = bundle.preprocessor
+    metadata = bundle.metadata
+    if bundle.selected_model != "xgboost":
         msg = (
             "SHAP tree explanations are configured for the selected XGBoost "
-            f"model; metadata records '{selected}' instead."
+            f"model; metadata records '{bundle.selected_model}' instead."
         )
         raise ExplainabilityError(msg)
 
@@ -186,7 +179,7 @@ def load_explanation_inputs(
             raise ExplainabilityError(msg)
 
     return ExplanationInputs(
-        spec=spec,
+        spec=bundle.spec,
         config=config,
         model=model,
         preprocessor=preprocessor,

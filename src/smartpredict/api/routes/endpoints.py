@@ -22,6 +22,7 @@ from smartpredict.api.schemas import (
 )
 from smartpredict.config.schema import DatasetSpec
 from smartpredict.config.settings import Settings, get_settings
+from smartpredict.core.exceptions import PredictionValidationError
 from smartpredict.data.schema import DatasetSchema
 from smartpredict.models.inference import InferenceResult, predict_from_raw
 
@@ -30,6 +31,30 @@ router = APIRouter()
 _PATH_KEY_PARTS = ("path", "dir", "root", "file")
 _WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 _PATH_SEPARATORS = re.compile(r"[\\/]+")
+_PUBLIC_METADATA_SECTIONS = (
+    "schema_version",
+    "artifact_bundle_schema_version",
+    "experiment",
+    "model",
+    "selection",
+    "dataset",
+    "data_sizes",
+    "features",
+    "final_test",
+    "decision_threshold",
+    "generalization",
+    "trained_at",
+    "software_versions",
+    "runtime_contract",
+)
+_PUBLIC_DATASET_FIELDS = (
+    "name",
+    "fingerprint_sha256",
+    "dimensions",
+    "target_column",
+    "positive_label",
+    "negative_label",
+)
 
 
 def _redact_path(value: str) -> str:
@@ -67,6 +92,24 @@ def _sanitize_metadata(value: Any, *, key: str = "") -> Any:
     if isinstance(value, str):
         return _redact_path(value)
     return value
+
+
+def _public_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Return only the documented, non-sensitive metadata projection."""
+    projected: dict[str, Any] = {
+        key: metadata[key]
+        for key in _PUBLIC_METADATA_SECTIONS
+        if key in metadata
+    }
+    dataset = projected.get("dataset")
+    if isinstance(dataset, dict):
+        projected["dataset"] = {
+            key: dataset[key]
+            for key in _PUBLIC_DATASET_FIELDS
+            if key in dataset
+        }
+    sanitized = _sanitize_metadata(projected)
+    return sanitized if isinstance(sanitized, dict) else {}
 
 
 def _schema_field(name: str, schema: DatasetSchema) -> SchemaField:
@@ -143,11 +186,14 @@ def health(
     artifacts: Annotated[ModelArtifacts, Depends(get_artifacts)],
 ) -> HealthResponse:
     """Report whether saved artifacts are available for prediction."""
+    model_loaded = artifacts.model is not None
+    preprocessor_loaded = artifacts.preprocessor is not None
+    ready = model_loaded and preprocessor_loaded
     return HealthResponse(
-        status="ok",
-        artifacts_ready=True,
-        model_loaded=artifacts.model is not None,
-        preprocessor_loaded=artifacts.preprocessor is not None,
+        status="ok" if ready else "degraded",
+        artifacts_ready=ready,
+        model_loaded=model_loaded,
+        preprocessor_loaded=preprocessor_loaded,
         model_name=artifacts.selected_model,
     )
 
@@ -198,8 +244,15 @@ def predict(
 def predict_batch(
     payload: BatchPredictionRequest,
     artifacts: Annotated[ModelArtifacts, Depends(get_artifacts)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> PredictionResponse:
     """Predict churn for several raw customer records in one request."""
+    if len(payload.records) > settings.max_batch_records:
+        msg = (
+            f"Batch contains {len(payload.records)} records; the configured "
+            f"maximum is {settings.max_batch_records}."
+        )
+        raise PredictionValidationError(msg)
     result = predict_from_raw(
         payload.records,
         artifacts.spec,
@@ -223,7 +276,7 @@ def model_info(
         feature_count=len(artifacts.feature_names),
         feature_names=list(artifacts.feature_names),
         decision_threshold=artifacts.threshold,
-        metadata=_sanitize_metadata(artifacts.metadata),
+        metadata=_public_metadata(artifacts.metadata),
     )
 
 

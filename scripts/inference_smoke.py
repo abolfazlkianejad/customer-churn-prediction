@@ -6,14 +6,13 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-import joblib
 import pandas as pd
 
-from smartpredict.config.loader import load_dataset_spec, load_training_config
+from smartpredict.config.loader import load_dataset_spec
 from smartpredict.core.exceptions import SmartPredictError
 from smartpredict.core.logging import configure_logging, get_logger
-from smartpredict.models.artifacts import build_artifact_paths
 from smartpredict.models.inference import InferenceResult, predict_from_raw
+from smartpredict.models.loader import load_validated_bundle
 
 logger = get_logger(__name__)
 
@@ -50,14 +49,16 @@ def load_records(path: Path | None, limit: int) -> pd.DataFrame:
 
 
 def run_smoke(records: pd.DataFrame | None = None, limit: int = 3) -> InferenceResult:
-    """Load artifacts from their configured paths and run inference once."""
-    spec = load_dataset_spec()
-    config = load_training_config()
-    paths = build_artifact_paths(config.artifacts)
-    model = joblib.load(paths["best_model"])
-    preprocessor = joblib.load(paths["preprocessor"])
+    """Load validated artifacts from configured paths and run inference once."""
+    bundle = load_validated_bundle()
     raw = records if records is not None else load_records(None, limit)
-    return predict_from_raw(raw, spec, preprocessor, model)
+    return predict_from_raw(
+        raw,
+        bundle.spec,
+        bundle.preprocessor,
+        bundle.model,
+        threshold=bundle.threshold,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

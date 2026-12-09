@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 class BatchPredictionRequest(BaseModel):
     """A batch of raw customer records requiring predictions."""
 
-    records: list[dict[str, Any]] = Field(min_length=1, max_length=1000)
+    records: list[dict[str, Any]] = Field(min_length=1)
 
 
 class PredictionResponse(BaseModel):
@@ -27,7 +27,7 @@ class PredictionResponse(BaseModel):
 class HealthResponse(BaseModel):
     """Readiness information for the serving process."""
 
-    status: Literal["ok"]
+    status: Literal["ok", "degraded"]
     artifacts_ready: bool
     model_loaded: bool
     preprocessor_loaded: bool
@@ -96,7 +96,15 @@ class StatusResponse(BaseModel):
     checked_at: str
 
 
-class ErrorResponse(BaseModel):
-    """Uniform error payload for domain failures."""
+class ErrorDetail(BaseModel):
+    """Machine-readable error data returned in the ``detail`` field."""
 
-    detail: str
+    code: str
+    message: str
+    errors: list[dict[str, Any]] | None = None
+
+
+class ErrorResponse(BaseModel):
+    """Uniform error payload shared by every failure status."""
+
+    detail: ErrorDetail

@@ -17,6 +17,13 @@ from smartpredict.core.exceptions import ExplainabilityError
 from smartpredict.explainability import service
 from smartpredict.explainability.service import generate_explanations
 from smartpredict.models.artifacts import build_artifact_paths
+from smartpredict.models.contract import (
+    ARTIFACT_BUNDLE_SCHEMA_VERSION,
+    ARTIFACT_METADATA_SCHEMA_VERSION,
+    build_integrity_payload,
+    build_runtime_contract,
+)
+from smartpredict.models.metadata import software_versions
 from smartpredict.models.training import TrainingService
 
 
@@ -115,12 +122,34 @@ def _saved_artifacts(
         models_dir=tmp_path / "models",
         reports_dir=tmp_path / "reports",
     )
-    for key in ("best_model", "preprocessor", "metadata"):
+    for key in ("best_model", "preprocessor", "metadata", "comparison", "final_test"):
         paths[key].parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(trained.model, paths["best_model"])
     joblib.dump(prepared_training_data["preprocessor"], paths["preprocessor"])
+    paths["comparison"].write_text("{}", encoding="utf-8")
+    paths["final_test"].write_text("{}", encoding="utf-8")
+    feature_names = [
+        str(name)
+        for name in prepared_training_data["preprocessor"].get_feature_names_out()
+    ]
+    metadata: dict[str, Any] = {
+        "schema_version": ARTIFACT_METADATA_SCHEMA_VERSION,
+        "artifact_bundle_schema_version": ARTIFACT_BUNDLE_SCHEMA_VERSION,
+        "experiment": {"name": "synthetic-explainability-fixture", "seed": 42},
+        "model": {"selected": "xgboost", "parameters": {}, "random_seed": 42},
+        "dataset": {"name": "synthetic"},
+        "features": {"count": len(feature_names), "names": feature_names},
+        "decision_threshold": {
+            "schema_version": ARTIFACT_BUNDLE_SCHEMA_VERSION,
+            "selected_threshold": 0.46,
+            "criterion": "synthetic_fixture",
+        },
+        "software_versions": software_versions(),
+        "runtime_contract": build_runtime_contract(),
+    }
+    metadata["artifact_integrity"] = build_integrity_payload(paths)
     paths["metadata"].write_text(
-        json.dumps({"model": {"selected": "xgboost", "parameters": {}}}),
+        json.dumps(metadata, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
     return paths
@@ -137,7 +166,7 @@ def _call(
     options.update(overrides)
     return generate_explanations(
         models_dir=paths["best_model"].parent,
-        reports_dir=paths["metadata"].parent,
+        reports_dir=paths["comparison"].parent,
         output_dir=output_dir,
         sample_size=4,
         local_examples=2,
@@ -209,8 +238,10 @@ def test_non_xgboost_metadata_is_rejected(
 ) -> None:
     """The CLI refuses to mislabel another model's explanations as XGBoost."""
     paths = _saved_artifacts(prepared_training_data, tmp_path)
+    metadata = json.loads(paths["metadata"].read_text(encoding="utf-8"))
+    metadata["model"]["selected"] = "logistic_regression"
     paths["metadata"].write_text(
-        json.dumps({"model": {"selected": "logistic_regression"}}),
+        json.dumps(metadata, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
 
