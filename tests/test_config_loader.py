@@ -9,7 +9,11 @@ import pytest
 import yaml
 
 from smartpredict.config.loader import load_dataset_spec, load_training_config
-from smartpredict.config.schema import DatasetSpec
+from smartpredict.config.schema import (
+    DatasetSpec,
+    ThresholdConfig,
+    ThresholdCriterion,
+)
 from smartpredict.core.exceptions import ConfigurationError
 
 
@@ -40,7 +44,7 @@ def test_load_training_config_from_repository_config() -> None:
     assert config.model.name == "xgboost"
     assert config.features.scale_numeric is True
     assert config.features.handle_unknown == "ignore"
-    assert config.cv_folds == 5
+    assert config.optimization.cv_folds == 5
     assert set(config.models) == {
         "logistic_regression",
         "decision_tree",
@@ -56,6 +60,49 @@ def test_load_training_config_from_repository_config() -> None:
     assert config.explainability.sample_size == 100
     assert config.explainability.local_examples == 3
     assert config.explainability.output_dir.name == "explainability"
+
+
+def test_obsolete_validation_block_is_rejected(
+    tmp_path: Path, project_root: Path
+) -> None:
+    """Dead YAML settings fail loudly instead of implying unused behavior."""
+    source = _train_yaml(project_root)
+    source["validation"] = {
+        "cv_folds": 5,
+        "scoring": "roc_auc",
+        "early_stopping_rounds": 50,
+        "refit_on_full_train": True,
+    }
+    path = _write_config(tmp_path, source, "train.yaml")
+
+    with pytest.raises(ConfigurationError, match="obsolete"):
+        load_training_config(train_config=path)
+
+
+def test_repository_train_config_has_no_dead_validation_block(
+    project_root: Path,
+) -> None:
+    """The shipped config contains only settings that a consumer reads."""
+    content = _train_yaml(project_root)
+    assert "validation" not in content
+    assert content["optimization"]["cv_folds"] == 5
+
+
+def test_threshold_costs_require_an_explicit_illustrative_basis() -> None:
+    """Cost numbers are scenario assumptions, never presented as measured fact."""
+    with pytest.raises(ConfigurationError, match="illustrative_only"):
+        ThresholdConfig(false_positive_cost=1.0, false_negative_cost=4.0)
+
+    config = ThresholdConfig(
+        criterion=ThresholdCriterion.EXPECTED_COST,
+        false_positive_cost=1.0,
+        false_negative_cost=4.0,
+        cost_basis="illustrative_only",
+    )
+    assert config.cost_basis == "illustrative_only"
+
+    with pytest.raises(ConfigurationError, match="requires an illustrative cost pair"):
+        ThresholdConfig(criterion=ThresholdCriterion.EXPECTED_COST)
 
 
 def test_missing_config_file_raises(tmp_path: Path) -> None:
@@ -81,6 +128,48 @@ def test_inconsistent_columns_raise(tmp_path: Path, project_root: Path) -> None:
     path = _write_config(tmp_path, source, "data.yaml")
     with pytest.raises(ConfigurationError, match="missing from expected_columns"):
         load_dataset_spec(path)
+
+
+def test_numeric_range_rule_for_non_numeric_column_raises(
+    tmp_path: Path, project_root: Path
+) -> None:
+    """Validation numeric rules must target a declared numeric column."""
+    source = yaml.safe_load(
+        (project_root / "configs" / "data.yaml").read_text(encoding="utf-8")
+    )
+    source["validation"]["numeric_ranges"]["Partner"] = [0, 1]
+    path = _write_config(tmp_path, source, "data.yaml")
+    with pytest.raises(ConfigurationError, match="not declared numeric"):
+        load_dataset_spec(path)
+
+
+def test_category_rule_for_undeclared_column_raises(
+    tmp_path: Path, project_root: Path
+) -> None:
+    """Validation category rules must target a declared column."""
+    source = yaml.safe_load(
+        (project_root / "configs" / "data.yaml").read_text(encoding="utf-8")
+    )
+    source["validation"]["allowed_categories"]["UnlistedColumn"] = ["a", "b"]
+    path = _write_config(tmp_path, source, "data.yaml")
+    with pytest.raises(ConfigurationError, match="references undeclared columns"):
+        load_dataset_spec(path)
+
+
+def test_valid_senior_citizen_validation_rule_is_accepted(
+    tmp_path: Path, project_root: Path
+) -> None:
+    """SeniorCitizen remains a valid numeric column with integer categories."""
+    source = yaml.safe_load(
+        (project_root / "configs" / "data.yaml").read_text(encoding="utf-8")
+    )
+    source["validation"]["numeric_ranges"]["SeniorCitizen"] = [0, 1]
+    path = _write_config(tmp_path, source, "data.yaml")
+
+    spec = load_dataset_spec(path)
+
+    assert spec.numeric_ranges["SeniorCitizen"] == (0.0, 1.0)
+    assert spec.allowed_categories["SeniorCitizen"] == ("0", "1")
 
 
 def test_unknown_split_strategy_raises(tmp_path: Path, project_root: Path) -> None:

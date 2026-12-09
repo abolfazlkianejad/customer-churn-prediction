@@ -1,5 +1,5 @@
 # Data pipeline configuration for the IBM Telco Customer Churn dataset.
-# Consumed by the data layer (to be implemented in the next phase).
+# Consumed by the SmartPredict data validation and splitting layer.
 
 dataset:
   name: ibm_telco_customer_churn

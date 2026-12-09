@@ -100,18 +100,26 @@ def prepare_features_frame(
     Returns:
         Copy with numeric columns as float64 and categorical columns as object.
 
+    Raises:
+        FeatureEngineeringError: If a declared numeric or categorical column is
+            absent from the frame.
+
     """
     prepared = frame.copy()
     for column in spec.numeric_columns:
         if column not in prepared.columns:
-            continue
+            msg = f"Declared numeric column '{column}' is missing from the frame."
+            raise FeatureEngineeringError(msg)
         values = prepared[column].astype(object).where(
             prepared[column].notna(), np.nan
         )
         prepared[column] = pd.to_numeric(values, errors="coerce").astype("float64")
     for column in spec.categorical_columns:
         if column not in prepared.columns:
-            continue
+            msg = (
+                f"Declared categorical column '{column}' is missing from the frame."
+            )
+            raise FeatureEngineeringError(msg)
         values = prepared[column].astype(object)
         prepared[column] = values.where(values.notna(), np.nan)
     return prepared

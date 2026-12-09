@@ -12,8 +12,14 @@ from typing import Any
 from smartpredict.config.schema import DatasetSpec, TrainingConfig
 from smartpredict.core.exceptions import ArtifactError
 from smartpredict.evaluation.metrics import EvaluationResult
+from smartpredict.models.contract import (
+    ARTIFACT_BUNDLE_SCHEMA_VERSION,
+    ARTIFACT_METADATA_SCHEMA_VERSION,
+    build_runtime_contract,
+)
 
-METADATA_SCHEMA_VERSION = "1.0"
+METADATA_SCHEMA_VERSION = ARTIFACT_METADATA_SCHEMA_VERSION
+DEFAULT_DECISION_THRESHOLD = 0.5
 
 
 def _package_version(name: str) -> str:
@@ -52,6 +58,8 @@ def build_model_metadata(
     feature_names: tuple[str, ...],
     validation_metrics: dict[str, float | None],
     test_result: EvaluationResult,
+    decision_threshold: float = DEFAULT_DECISION_THRESHOLD,
+    generalization: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble JSON-serializable experiment metadata.
 
@@ -67,6 +75,8 @@ def build_model_metadata(
         feature_names: Ordered transformed feature names.
         validation_metrics: Validation metrics for the selected model.
         test_result: Final isolated test evaluation.
+        decision_threshold: Locked policy evaluated on the test split.
+        generalization: Train-versus-validation diagnostics.
 
     Returns:
         Metadata dictionary suitable for JSON serialization.
@@ -74,6 +84,7 @@ def build_model_metadata(
     """
     return {
         "schema_version": METADATA_SCHEMA_VERSION,
+        "artifact_bundle_schema_version": ARTIFACT_BUNDLE_SCHEMA_VERSION,
         "experiment": {
             "name": config.experiment_name,
             "description": config.description,
@@ -107,11 +118,28 @@ def build_model_metadata(
         },
         "final_test": {
             "split": test_result.split,
+            "decision_threshold": float(decision_threshold),
             "metrics": dict(test_result.metrics),
             "evaluated_at": test_result.evaluated_at,
         },
+        "decision_threshold": {
+            "selected_threshold": float(decision_threshold),
+            "baseline_threshold": DEFAULT_DECISION_THRESHOLD,
+            "source_split": "not_optimized"
+            if decision_threshold == DEFAULT_DECISION_THRESHOLD
+            else "validation",
+            "criterion": "default_policy"
+            if decision_threshold == DEFAULT_DECISION_THRESHOLD
+            else "validation_locked_policy",
+            "note": (
+                "The final test report evaluates the already locked decision policy; "
+                "the test split was not used to select or change it."
+            ),
+        },
+        "generalization": generalization or {},
         "trained_at": datetime.now(tz=UTC).isoformat(),
         "software_versions": software_versions(),
+        "runtime_contract": build_runtime_contract(),
     }
 
 
@@ -160,6 +188,10 @@ def merge_optimization_metadata(
 
     """
     updated = deepcopy(dict(metadata))
+    updated.setdefault("schema_version", METADATA_SCHEMA_VERSION)
+    updated.setdefault(
+        "artifact_bundle_schema_version", ARTIFACT_BUNDLE_SCHEMA_VERSION
+    )
     current_optimization = updated.get("optimization")
     merged_optimization = (
         deepcopy(dict(current_optimization))
@@ -175,9 +207,11 @@ def merge_optimization_metadata(
         if isinstance(current_threshold, Mapping)
         else {}
     )
+    reported_threshold_schema = threshold_report.get("schema_version")
+    if isinstance(reported_threshold_schema, str) and reported_threshold_schema:
+        merged_threshold["schema_version"] = reported_threshold_schema
     merged_threshold.update(
         {
-            "schema_version": "1.0",
             "selected_threshold": threshold_report.get("selected_threshold"),
             "baseline_threshold": threshold_report.get("baseline_threshold"),
             "source_split": threshold_report.get("source_split"),

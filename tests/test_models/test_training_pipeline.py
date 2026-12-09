@@ -76,6 +76,102 @@ def test_training_workflow_creates_artifacts_and_separates_splits(
         )
 
 
+def test_locked_threshold_and_generalization_are_reported(
+    fast_training_configs: dict[str, Path],
+) -> None:
+    """The test report evaluates an already locked policy and shows train gaps."""
+    result = run_training_workflow(
+        data_config=fast_training_configs["data_config"],
+        train_config=fast_training_configs["train_config"],
+        models_dir=fast_training_configs["models_dir"],
+        reports_dir=fast_training_configs["reports_dir"],
+        plots_dir=fast_training_configs["plots_dir"],
+        decision_threshold=0.8,
+    )
+
+    report = json.loads(
+        Path(result.artifact_paths["final_test"]).read_text(encoding="utf-8")
+    )
+    metadata = json.loads(
+        Path(result.artifact_paths["metadata"]).read_text(encoding="utf-8")
+    )
+
+    assert report["decision_policy"]["decision_threshold"] == 0.8
+    assert report["decision_policy"]["threshold_changed_after_test_evaluation"] is False
+    assert set(report["metric_groups"]["test_threshold_dependent"]) == {
+        "accuracy",
+        "precision",
+        "recall",
+        "f1",
+    }
+    assert set(report["metric_groups"]["test_threshold_independent"]) == {
+        "roc_auc",
+        "average_precision",
+        "brier_score",
+        "log_loss",
+    }
+    assert report["generalization"]["primary_comparison"] == (
+        "validation minus train"
+    )
+    assert "roc_auc" in report["generalization"]["gaps"]
+    assert metadata["decision_threshold"]["selected_threshold"] == 0.8
+    assert metadata["final_test"]["decision_threshold"] == 0.8
+
+
+def test_retraining_preserves_saved_threshold_when_flag_omitted(
+    fast_training_configs: dict[str, Path],
+) -> None:
+    """Retraining without a cutoff keeps the previously locked threshold."""
+    first = run_training_workflow(
+        data_config=fast_training_configs["data_config"],
+        train_config=fast_training_configs["train_config"],
+        models_dir=fast_training_configs["models_dir"],
+        reports_dir=fast_training_configs["reports_dir"],
+        plots_dir=fast_training_configs["plots_dir"],
+        decision_threshold=0.46,
+    )
+    first_metadata = json.loads(
+        Path(first.artifact_paths["metadata"]).read_text(encoding="utf-8")
+    )
+    assert first_metadata["decision_threshold"]["selected_threshold"] == 0.46
+
+    second = run_training_workflow(
+        data_config=fast_training_configs["data_config"],
+        train_config=fast_training_configs["train_config"],
+        models_dir=fast_training_configs["models_dir"],
+        reports_dir=fast_training_configs["reports_dir"],
+        plots_dir=fast_training_configs["plots_dir"],
+        overwrite=True,
+    )
+    metadata = json.loads(
+        Path(second.artifact_paths["metadata"]).read_text(encoding="utf-8")
+    )
+    report = json.loads(
+        Path(second.artifact_paths["final_test"]).read_text(encoding="utf-8")
+    )
+
+    assert metadata["decision_threshold"]["selected_threshold"] == 0.46
+    assert metadata["final_test"]["decision_threshold"] == 0.46
+    assert report["decision_policy"]["decision_threshold"] == 0.46
+
+
+def test_new_bundle_defaults_threshold_to_half(
+    fast_training_configs: dict[str, Path],
+) -> None:
+    """A fresh bundle without saved metadata still uses the 0.5 baseline."""
+    result = run_training_workflow(
+        data_config=fast_training_configs["data_config"],
+        train_config=fast_training_configs["train_config"],
+        models_dir=fast_training_configs["models_dir"],
+        reports_dir=fast_training_configs["reports_dir"],
+        plots_dir=fast_training_configs["plots_dir"],
+    )
+    metadata = json.loads(
+        Path(result.artifact_paths["metadata"]).read_text(encoding="utf-8")
+    )
+    assert metadata["decision_threshold"]["selected_threshold"] == 0.5
+
+
 def test_test_split_is_evaluated_exactly_once(
     fast_training_configs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

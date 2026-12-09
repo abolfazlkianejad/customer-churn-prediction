@@ -82,6 +82,7 @@ class ThresholdCriterion(StrEnum):
     ACCURACY = "accuracy"
     SPECIFICITY = "specificity"
     WEIGHTED_SCORE = "weighted_score"
+    EXPECTED_COST = "expected_cost"
 
 
 class MetricName(StrEnum):
@@ -188,6 +189,20 @@ class DatasetSpec:
         unknown = declared - set(self.expected_columns)
         if unknown:
             msg = f"Declared column types reference unknown columns: {sorted(unknown)}."
+            raise ConfigurationError(msg)
+        ranged_unknown = set(self.numeric_ranges) - set(self.numeric_columns)
+        if ranged_unknown:
+            msg = (
+                "Validation numeric_ranges references columns that are not "
+                f"declared numeric: {sorted(ranged_unknown)}."
+            )
+            raise ConfigurationError(msg)
+        category_unknown = set(self.allowed_categories) - declared
+        if category_unknown:
+            msg = (
+                "Validation allowed_categories references undeclared columns: "
+                f"{sorted(category_unknown)}."
+            )
             raise ConfigurationError(msg)
         if self.split.stratify_column != self.target_column:
             msg = "The configured stratification column must be the target column."
@@ -435,6 +450,9 @@ class ThresholdConfig:
     min_precision: float | None = None
     min_recall: float | None = None
     min_specificity: float | None = None
+    false_positive_cost: float | None = None
+    false_negative_cost: float | None = None
+    cost_basis: str = "not_provided"
 
     def __post_init__(self) -> None:
         """Validate thresholds, objective weights, and business constraints.
@@ -492,6 +510,45 @@ class ThresholdConfig:
                     msg = f"threshold.{label} must be between 0 and 1."
                     raise ConfigurationError(msg)
                 object.__setattr__(self, label, float(constraint_value))
+
+        if self.cost_basis not in {"not_provided", "illustrative_only"}:
+            msg = (
+                "threshold.cost_basis must be 'not_provided' or "
+                "'illustrative_only'."
+            )
+            raise ConfigurationError(msg)
+        costs = {
+            "false_positive_cost": self.false_positive_cost,
+            "false_negative_cost": self.false_negative_cost,
+        }
+        for label, cost_value in costs.items():
+            if cost_value is None:
+                continue
+            if isinstance(cost_value, bool) or not isinstance(
+                cost_value, (int, float)
+            ):
+                msg = f"threshold.{label} must be a non-negative number."
+                raise ConfigurationError(msg)
+            if cost_value < 0:
+                msg = f"threshold.{label} must be a non-negative number."
+                raise ConfigurationError(msg)
+            object.__setattr__(self, label, float(cost_value))
+        provided_costs = [value for value in costs.values() if value is not None]
+        if len(provided_costs) == 1:
+            msg = (
+                "Threshold costs must be provided as a pair; supply both "
+                "false_positive_cost and false_negative_cost or neither."
+            )
+            raise ConfigurationError(msg)
+        if provided_costs and self.cost_basis != "illustrative_only":
+            msg = (
+                "Cost-based threshold fields are scenario assumptions and must "
+                "be labelled cost_basis='illustrative_only'."
+            )
+            raise ConfigurationError(msg)
+        if criterion is ThresholdCriterion.EXPECTED_COST and not provided_costs:
+            msg = "expected_cost criterion requires an illustrative cost pair."
+            raise ConfigurationError(msg)
 
 
 @dataclass(frozen=True)
@@ -608,8 +665,6 @@ class TrainingConfig:
     description: str = ""
     model: ModelConfig = field(default_factory=ModelConfig)
     features: FeatureConfig = field(default_factory=FeatureConfig)
-    cv_folds: int = 5
-    scoring: str = "roc_auc"
     seed: int = 42
     models: dict[str, CandidateModelConfig] = field(
         default_factory=_default_model_candidates
@@ -625,15 +680,12 @@ class TrainingConfig:
         """Validate training, evaluation, and candidate-model settings.
 
         Raises:
-            ConfigurationError: If folds, seed, model candidates, or evaluation
+            ConfigurationError: If the seed, model candidates, or evaluation
                 settings are invalid.
 
         """
         if not self.experiment_name.strip():
             msg = "Experiment name must not be empty."
-            raise ConfigurationError(msg)
-        if self.cv_folds < 2:
-            msg = f"cv_folds must be at least 2, got {self.cv_folds}."
             raise ConfigurationError(msg)
         if self.seed < 0:
             msg = f"seed must be non-negative, got {self.seed}."

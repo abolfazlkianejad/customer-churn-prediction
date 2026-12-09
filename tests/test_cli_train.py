@@ -27,6 +27,7 @@ def test_parser_exposes_training_options() -> None:
         "reports_dir",
         "plots_dir",
         "overwrite",
+        "decision_threshold",
     }.issubset(actions)
 
 

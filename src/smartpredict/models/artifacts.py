@@ -14,6 +14,7 @@ from sklearn.base import ClassifierMixin
 from smartpredict.config.schema import ArtifactConfig, TrainingConfig
 from smartpredict.core.exceptions import ArtifactError
 from smartpredict.core.logging import get_logger
+from smartpredict.models.contract import build_integrity_payload
 
 logger = get_logger(__name__)
 
@@ -203,9 +204,11 @@ def save_model_bundle(
 
         joblib.dump(model, paths["best_model"])
         joblib.dump(preprocessor, paths["preprocessor"])
-        _write_json(paths["metadata"], metadata)
         _write_json(paths["comparison"], comparison)
         _write_json(paths["final_test"], final_test_report)
+        bundle_metadata = dict(metadata)
+        bundle_metadata["artifact_integrity"] = build_integrity_payload(paths)
+        _write_json(paths["metadata"], bundle_metadata)
     except (OSError, TypeError, ValueError) as exc:
         msg = f"Could not persist model artifacts: {exc}"
         raise ArtifactError(msg) from exc

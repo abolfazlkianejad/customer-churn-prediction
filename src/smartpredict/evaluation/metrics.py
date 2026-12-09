@@ -23,8 +23,11 @@ from sklearn.metrics import (
 )
 
 from smartpredict.config.schema import MetricName
+from smartpredict.core.exceptions import EvaluationError
 
 LABEL_NAMES = ("negative", "positive")
+POSITIVE_CLASS = 1
+NEGATIVE_CLASS = 0
 
 
 def _json_value(value: Any) -> Any:
@@ -81,6 +84,48 @@ class EvaluationOutput:
     y_prob: np.ndarray | None
 
 
+def _validated_binary_vector(values: object, name: str) -> np.ndarray:
+    """Validate a one-dimensional binary 0/1 vector without silent coercion."""
+    array = np.asarray(values)
+    if array.ndim != 1:
+        msg = f"{name} must be a one-dimensional array; got shape {array.shape}."
+        raise EvaluationError(msg)
+    if array.size == 0:
+        msg = f"{name} must contain at least one sample."
+        raise EvaluationError(msg)
+    try:
+        numeric = np.asarray(array, dtype=float)
+    except (TypeError, ValueError) as exc:
+        msg = f"{name} must contain binary numeric labels 0 or 1."
+        raise EvaluationError(msg) from exc
+    if not np.isfinite(numeric).all() or not np.isin(numeric, [0, 1]).all():
+        msg = f"{name} must contain only finite binary labels 0 or 1."
+        raise EvaluationError(msg)
+    return numeric.astype(int)
+
+
+def _validated_probabilities(values: object, expected_size: int) -> np.ndarray:
+    """Validate positive-class probabilities without silent clipping."""
+    try:
+        array = np.asarray(values, dtype=float)
+    except (TypeError, ValueError) as exc:
+        msg = "Probabilities must be numeric values between 0 and 1."
+        raise EvaluationError(msg) from exc
+    if array.ndim != 1:
+        msg = f"Probabilities must be one-dimensional; got shape {array.shape}."
+        raise EvaluationError(msg)
+    if array.size != expected_size:
+        msg = "Probabilities and labels must contain the same number of samples."
+        raise EvaluationError(msg)
+    if not np.isfinite(array).all():
+        msg = "Probabilities must not contain NaN or infinite values."
+        raise EvaluationError(msg)
+    if np.any(array < 0.0) or np.any(array > 1.0):
+        msg = "Probabilities must be between 0 and 1 for the positive class."
+        raise EvaluationError(msg)
+    return array
+
+
 def evaluate_predictions(
     y_true: object,
     y_pred: object,
@@ -106,17 +151,16 @@ def evaluate_predictions(
         Structured evaluation result.
 
     """
-    truth = np.asarray(y_true, dtype=int)
-    predictions = np.asarray(y_pred, dtype=int)
+    truth = _validated_binary_vector(y_true, "True labels")
+    predictions = _validated_binary_vector(y_pred, "Predicted labels")
+    if truth.shape != predictions.shape:
+        msg = "True labels and predicted labels must contain the same samples."
+        raise EvaluationError(msg)
     warnings: list[str] = []
 
     probabilities: np.ndarray | None = None
     if y_prob is not None:
-        candidate = np.asarray(y_prob, dtype=float)
-        if candidate.ndim == 1 and np.isfinite(candidate).all():
-            probabilities = candidate
-        else:
-            warnings.append("Probabilities were invalid and were ignored.")
+        probabilities = _validated_probabilities(y_prob, int(truth.size))
 
     two_classes = len(np.unique(truth)) == 2
     if probabilities is None:
@@ -188,12 +232,64 @@ def evaluate_predictions(
     )
 
 
+def calibration_summary(
+    y_true: object,
+    y_prob: object,
+    *,
+    bins: int = 5,
+) -> dict[str, Any]:
+    """Summarize calibration of positive-class probabilities.
+
+    Equal-width bins are used because they remain interpretable with small
+    evaluation splits. The result is descriptive evidence, not a claim that the
+    model is calibrated.
+    """
+    if not isinstance(bins, int) or bins < 2:
+        msg = "Calibration bins must be an integer of at least 2."
+        raise EvaluationError(msg)
+    truth = _validated_binary_vector(y_true, "True labels")
+    scores = _validated_probabilities(y_prob, int(truth.size))
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    rows: list[dict[str, Any]] = []
+    for lower, upper in zip(edges[:-1], edges[1:], strict=True):
+        mask = (scores >= lower) & (scores < upper if upper < 1.0 else scores <= upper)
+        count = int(mask.sum())
+        rows.append(
+            {
+                "bin": f"[{lower:.2f}, {upper:.2f}]",
+                "count": count,
+                "mean_predicted_probability": (
+                    float(scores[mask].mean()) if count else None
+                ),
+                "observed_positive_rate": (
+                    float(truth[mask].mean()) if count else None
+                ),
+            }
+        )
+    populated = [row for row in rows if row["count"] > 0]
+    gaps = [
+        abs(row["mean_predicted_probability"] - row["observed_positive_rate"])
+        for row in populated
+        if row["mean_predicted_probability"] is not None
+        and row["observed_positive_rate"] is not None
+    ]
+    return {
+        "brier_score": float(brier_score_loss(truth, scores)),
+        "bins": rows,
+        "max_absolute_gap": float(max(gaps)) if gaps else None,
+        "note": (
+            "Descriptive calibration diagnostics with equal-width bins; bins "
+            "with few samples are unstable and no calibration model was fitted."
+        ),
+    }
+
+
 def roc_points(
     y_true: object, y_prob: object
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """Return ROC curve coordinates when the inputs are informative."""
-    truth = np.asarray(y_true, dtype=int)
-    scores = np.asarray(y_prob, dtype=float)
+    """Return validated ROC curve coordinates when the inputs are informative."""
+    truth = _validated_binary_vector(y_true, "True labels")
+    scores = _validated_probabilities(y_prob, int(truth.size))
     if len(np.unique(truth)) != 2:
         return None
     false_positive, true_positive, _ = roc_curve(truth, scores)
@@ -203,9 +299,9 @@ def roc_points(
 def precision_recall_points(
     y_true: object, y_prob: object
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """Return precision-recall curve coordinates when inputs are informative."""
-    truth = np.asarray(y_true, dtype=int)
-    scores = np.asarray(y_prob, dtype=float)
+    """Return validated precision-recall coordinates when inputs are valid."""
+    truth = _validated_binary_vector(y_true, "True labels")
+    scores = _validated_probabilities(y_prob, int(truth.size))
     if len(np.unique(truth)) != 2:
         return None
     precision, recall, _ = precision_recall_curve(truth, scores)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from sklearn.compose import ColumnTransformer
 from smartpredict.config.loader import load_dataset_spec, load_training_config
 from smartpredict.config.schema import DatasetSpec, TrainingConfig
 from smartpredict.core.exceptions import (
+    ArtifactError,
     DataError,
     ModelTrainingError,
     SmartPredictError,
@@ -25,8 +27,18 @@ from smartpredict.evaluation.comparison import (
     compare_models,
     select_best_model,
 )
-from smartpredict.evaluation.metrics import EvaluationOutput, EvaluationResult
+from smartpredict.evaluation.final_test_report import (
+    THRESHOLD_DEPENDENT_METRICS,
+    THRESHOLD_INDEPENDENT_METRICS,
+    build_final_test_report,
+)
+from smartpredict.evaluation.metrics import (
+    EvaluationOutput,
+    EvaluationResult,
+    calibration_summary,
+)
 from smartpredict.evaluation.plots import generate_evaluation_plots
+from smartpredict.evaluation.service import evaluate_model
 from smartpredict.features.preprocessor import FeatureSet, fit_transform_features
 from smartpredict.models.artifacts import (
     build_artifact_paths,
@@ -35,17 +47,53 @@ from smartpredict.models.artifacts import (
     save_model_bundle,
     save_validation_reports,
 )
-from smartpredict.models.metadata import build_model_metadata
+from smartpredict.models.metadata import (
+    DEFAULT_DECISION_THRESHOLD,
+    build_model_metadata,
+    read_decision_threshold,
+)
 from smartpredict.models.training import TrainingResult, TrainingService
 
 logger = get_logger(__name__)
 
 
-def evaluate_model(*args: Any, **kwargs: Any) -> Any:
-    """Delegate to the evaluation service without an import-time cycle."""
-    from smartpredict.evaluation.service import evaluate_model as service_evaluate
+def _split_metrics(result: EvaluationResult) -> dict[str, dict[str, float | None]]:
+    """Separate cutoff-dependent metrics from ranking/probability metrics."""
+    return {
+        "threshold_dependent": {
+            name: result.metrics.get(name) for name in THRESHOLD_DEPENDENT_METRICS
+        },
+        "threshold_independent": {
+            name: result.metrics.get(name) for name in THRESHOLD_INDEPENDENT_METRICS
+        },
+    }
 
-    return service_evaluate(*args, **kwargs)
+
+def _generalization_report(
+    train: EvaluationResult,
+    validation: EvaluationResult,
+) -> dict[str, Any]:
+    """Describe train-versus-validation gaps without asserting overfitting."""
+    names = THRESHOLD_DEPENDENT_METRICS + THRESHOLD_INDEPENDENT_METRICS
+    gaps: dict[str, float | None] = {}
+    for name in names:
+        train_value = train.metrics.get(name)
+        validation_value = validation.metrics.get(name)
+        gaps[name] = (
+            None
+            if train_value is None or validation_value is None
+            else float(validation_value - train_value)
+        )
+    return {
+        "primary_comparison": "validation minus train",
+        "train_metrics": dict(train.metrics),
+        "validation_metrics": dict(validation.metrics),
+        "gaps": gaps,
+        "note": (
+            "A nonzero gap is evidence to investigate, not proof of overfitting; "
+            "sample size, class balance, and fold variability must also be considered."
+        ),
+    }
 
 
 @dataclass(frozen=True)
@@ -59,6 +107,7 @@ class TrainingWorkflowResult:
     split: SplitResult
     features: FeatureSet
     training_results: tuple[TrainingResult, ...]
+    train_results: dict[str, EvaluationResult]
     validation_results: dict[str, EvaluationResult]
     comparison: ModelComparisonReport
     final_test: EvaluationOutput
@@ -97,6 +146,32 @@ def _prepare_training_inputs(
     return loaded.metadata, report, split, features, preprocessor
 
 
+def _resolve_decision_threshold(
+    decision_threshold: float | None, metadata_path: Path
+) -> float:
+    """Return the explicit cutoff or preserve the threshold already on disk.
+
+    The training CLI no longer defaults to ``0.5`` because retraining a bundle
+    that previously locked a validation-selected threshold would silently
+    replace that policy and re-evaluate the test split with the wrong cutoff.
+    """
+    if decision_threshold is not None:
+        return float(decision_threshold)
+    if metadata_path.is_file():
+        try:
+            payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                return read_decision_threshold(payload)
+        except (OSError, ValueError, ArtifactError) as exc:
+            logger.warning(
+                "Could not preserve the saved decision threshold from %s: %s: %s",
+                metadata_path,
+                type(exc).__name__,
+                exc,
+            )
+    return DEFAULT_DECISION_THRESHOLD
+
+
 def run_training_workflow(
     *,
     data_config: str | Path | None = None,
@@ -106,6 +181,7 @@ def run_training_workflow(
     plots_dir: Path | None = None,
     overwrite: bool = False,
     registry: Any | None = None,
+    decision_threshold: float | None = None,
 ) -> TrainingWorkflowResult:
     """Train, compare, select, and finally evaluate candidate models.
 
@@ -120,6 +196,9 @@ def run_training_workflow(
         plots_dir: Optional output directory override for evaluation plots.
         overwrite: Explicit permission to replace existing artifacts.
         registry: Optional model registry override, mainly useful in tests.
+        decision_threshold: Locked policy applied to the isolated test split.
+            When omitted, the threshold already saved in the existing bundle is
+            preserved; a brand-new bundle falls back to ``0.5``.
 
     Returns:
         In-memory workflow outputs and persisted artifact paths.
@@ -135,6 +214,9 @@ def run_training_workflow(
         models_dir=models_dir,
         reports_dir=reports_dir,
         plots_dir=plots_dir,
+    )
+    effective_threshold = _resolve_decision_threshold(
+        decision_threshold, paths["metadata"]
     )
     effective_reports_dir = reports_dir or config.artifacts.reports_dir
     validation_report_paths = build_validation_report_paths(
@@ -159,6 +241,7 @@ def run_training_workflow(
 
     service = TrainingService(registry=registry)
     training_results: list[TrainingResult] = []
+    train_results: dict[str, EvaluationResult] = {}
     validation_results: dict[str, EvaluationResult] = {}
     failures: dict[str, str] = {}
 
@@ -174,6 +257,14 @@ def run_training_workflow(
                 split.train[spec.target_column],
                 split.validation[spec.target_column],
                 seed=config.seed,
+                positive_label=spec.positive_label,
+            )
+            train_evaluation = evaluate_model(
+                result.model,
+                features.train,
+                split.train[spec.target_column],
+                model_name=name,
+                split="train",
                 positive_label=spec.positive_label,
             )
             evaluation = evaluate_model(
@@ -194,6 +285,7 @@ def run_training_workflow(
             continue
 
         training_results.append(result)
+        train_results[name] = train_evaluation.result
         validation_results[name] = evaluation.result
 
     if not training_results:
@@ -229,6 +321,7 @@ def run_training_workflow(
         model_name=best.name,
         split="test",
         positive_label=spec.positive_label,
+        decision_threshold=effective_threshold,
     )
     logger.info("Final test evaluation completed once for '%s'", best.name)
 
@@ -238,6 +331,15 @@ def run_training_workflow(
         confusion_file=paths["confusion_matrix"].name,
         roc_file=paths["roc_curve"].name,
         precision_recall_file=paths["precision_recall_curve"].name,
+    )
+
+    generalization = _generalization_report(
+        train_results[best.name], validation_results[best.name]
+    )
+    calibration = (
+        calibration_summary(final_test.y_true, final_test.y_prob)
+        if final_test.y_prob is not None
+        else None
     )
 
     selected_params = dict(config.models[best.name].params)
@@ -256,19 +358,27 @@ def run_training_workflow(
         feature_names=features.feature_names,
         validation_metrics=dict(validation_results[best.name].metrics),
         test_result=final_test.result,
+        decision_threshold=effective_threshold,
+        generalization=generalization,
     )
-    final_test_report: dict[str, Any] = {
-        "selected_model": best.name,
-        "selection_split": "validation",
-        "primary_selection_metric": comparison.primary_metric,
-        "optimization_direction": comparison.optimization_direction,
-        "note": (
+    final_test_report = build_final_test_report(
+        selected_model=best.name,
+        decision_threshold=effective_threshold,
+        test_result=final_test.result,
+        primary_selection_metric=comparison.primary_metric,
+        optimization_direction=comparison.optimization_direction,
+        validation_result=validation_results[best.name],
+        generalization=generalization,
+        calibration=calibration,
+        note=(
             "The model was selected using validation metrics only; the test "
             "split was evaluated exactly once after selection."
         ),
-        "validation": validation_results[best.name].to_dict(),
-        "test": final_test.result.to_dict(),
-    }
+        policy_note=(
+            "The final test split evaluates the already locked decision policy. "
+            "No model or threshold decision was made from test labels."
+        ),
+    )
 
     written = save_model_bundle(
         model=best.model,
@@ -291,6 +401,7 @@ def run_training_workflow(
         split=split,
         features=features,
         training_results=tuple(training_results),
+        train_results=train_results,
         validation_results=validation_results,
         comparison=comparison,
         final_test=final_test,

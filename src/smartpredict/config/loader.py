@@ -295,13 +295,18 @@ def _load_artifact_config(content: dict[str, Any]) -> ArtifactConfig:
 
 
 def load_dataset_spec(
-    path: str | Path | None = None, *, base_dir: Path | None = None
+    path: str | Path | None = None,
+    *,
+    base_dir: Path | None = None,
+    configs_dir: Path | None = None,
 ) -> DatasetSpec:
     """Build a dataset contract from ``configs/data.yaml``.
 
     Args:
         path: Config path. Defaults to ``<configs_dir>/data.yaml``.
         base_dir: Base directory for a relative config path.
+        configs_dir: Optional directory containing ``data.yaml``. Defaults to
+            the process-wide settings value.
 
     Returns:
         Validated dataset specification.
@@ -310,7 +315,8 @@ def load_dataset_spec(
         ConfigurationError: If the configuration is incomplete or inconsistent.
 
     """
-    config_path = path or get_settings().configs_dir / DEFAULT_DATA_CONFIG
+    default_dir = configs_dir if configs_dir is not None else get_settings().configs_dir
+    config_path = path or default_dir / DEFAULT_DATA_CONFIG
     content = load_yaml_mapping(config_path, base_dir=base_dir)
 
     dataset = _require_mapping(content.get("dataset"), "dataset")
@@ -564,6 +570,30 @@ def _load_threshold_config(content: dict[str, Any]) -> ThresholdConfig:
             return None
         return _require_number(value, f"optimization.threshold.{key}")
 
+    costs = _require_mapping(
+        section.get("business_costs", {}), "optimization.threshold.business_costs"
+    )
+    false_positive_cost = (
+        _require_number(
+            costs["false_positive"],
+            "optimization.threshold.business_costs.false_positive",
+        )
+        if costs.get("false_positive") is not None
+        else None
+    )
+    false_negative_cost = (
+        _require_number(
+            costs["false_negative"],
+            "optimization.threshold.business_costs.false_negative",
+        )
+        if costs.get("false_negative") is not None
+        else None
+    )
+    cost_basis = _require_text(
+        costs.get("basis", section.get("cost_basis", defaults.cost_basis)),
+        "optimization.threshold.business_costs.basis",
+    )
+
     return ThresholdConfig(
         enabled=_require_bool(
             section.get("enabled", defaults.enabled), "optimization.threshold.enabled"
@@ -576,6 +606,9 @@ def _load_threshold_config(content: dict[str, Any]) -> ThresholdConfig:
         min_precision=constraint("min_precision"),
         min_recall=constraint("min_recall"),
         min_specificity=constraint("min_specificity"),
+        false_positive_cost=false_positive_cost,
+        false_negative_cost=false_negative_cost,
+        cost_basis=cost_basis,
     )
 
 
@@ -669,6 +702,7 @@ def load_training_config(
     train_config: str | Path | None = None,
     *,
     base_dir: Path | None = None,
+    configs_dir: Path | None = None,
 ) -> TrainingConfig:
     """Build a training configuration from both declarative YAML files.
 
@@ -676,6 +710,8 @@ def load_training_config(
         data_config: Path to the dataset configuration.
         train_config: Path to the training configuration.
         base_dir: Base directory for relative config paths.
+        configs_dir: Optional directory containing the default YAML files.
+            Defaults to the process-wide settings value.
 
     Returns:
         Validated training configuration.
@@ -684,14 +720,23 @@ def load_training_config(
         ConfigurationError: If the configuration is incomplete or inconsistent.
 
     """
-    spec = load_dataset_spec(data_config, base_dir=base_dir)
-    config_path = train_config or get_settings().configs_dir / DEFAULT_TRAIN_CONFIG
+    spec = load_dataset_spec(
+        data_config, base_dir=base_dir, configs_dir=configs_dir
+    )
+    default_dir = configs_dir if configs_dir is not None else get_settings().configs_dir
+    config_path = train_config or default_dir / DEFAULT_TRAIN_CONFIG
     content = load_yaml_mapping(config_path, base_dir=base_dir)
 
     experiment = _require_mapping(content.get("experiment"), "experiment")
     model_section = _require_mapping(content.get("model"), "model")
     feature_section = _require_mapping(content.get("features"), "features")
-    validation = _require_mapping(content.get("validation"), "validation")
+    if "validation" in content:
+        msg = (
+            "The 'validation' configuration block is obsolete. Use "
+            "'optimization.cv_folds' for cross-validation and "
+            "'evaluation.primary_metric' for selection scoring."
+        )
+        raise ConfigurationError(msg)
 
     try:
         numeric_strategy = ImputationStrategy(
@@ -752,10 +797,6 @@ def load_training_config(
         data=data_config_object,
         model=model_config,
         features=feature_config,
-        cv_folds=_require_integer(validation.get("cv_folds"), "validation.cv_folds"),
-        scoring=_require_text(
-            validation.get("scoring", "roc_auc"), "validation.scoring"
-        ),
         seed=experiment_seed,
         models=_load_model_candidates(content, model_section, config_path),
         evaluation=_load_evaluation_config(content),

@@ -29,8 +29,13 @@ from smartpredict.models.prediction import binary_targets
 
 @pytest.fixture()
 def settings() -> Settings:
-    """Return default settings without loading a local ``.env`` file."""
-    return Settings(_env_file=None)
+    """Return test settings that explicitly opt into unauthenticated access.
+
+    Authentication is required by default; the shared test fixture opts in so
+    that endpoint contract tests do not need to supply a key. Dedicated auth
+    tests override this explicitly.
+    """
+    return Settings(_env_file=None, allow_unauthenticated=True)
 
 
 @pytest.fixture()

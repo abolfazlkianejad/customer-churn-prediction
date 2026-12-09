@@ -12,6 +12,7 @@ from smartpredict.config.schema import (
     ExplainabilityConfig,
     ExplainabilityMethod,
     ModelConfig,
+    OptimizationConfig,
     SplitConfig,
     TrainingConfig,
 )
@@ -23,9 +24,11 @@ def test_default_settings_are_valid() -> None:
     """Defaults match the Telco churn project contract."""
     settings = Settings(_env_file=None)
     assert settings.random_seed == 42
-    assert settings.target_column == "Churn"
-    assert settings.id_column == "customerID"
     assert settings.api_prefix == "/api/v1"
+    assert not hasattr(settings, "target_column")
+    assert not hasattr(settings, "id_column")
+    assert not hasattr(settings, "model_name")
+    assert not hasattr(settings, "model_version")
 
 
 def test_environment_variables_override_defaults(
@@ -96,14 +99,20 @@ def test_explainability_defaults_use_shap_tree() -> None:
     assert config.sample_size == 100
 
 
-def test_training_config_rejects_invalid_cv_folds() -> None:
-    """Cross-validation requires at least two folds."""
+def test_optimization_config_rejects_invalid_cv_folds() -> None:
+    """Cross-validation requires at least two folds where it is actually used."""
     with pytest.raises(ConfigurationError, match="cv_folds"):
-        TrainingConfig(
-            experiment_name="baseline",
-            data=DataConfig(raw_path=Path("data/raw/telco_customer_churn.csv")),
-            cv_folds=1,
-        )
+        OptimizationConfig(cv_folds=1)
+
+
+def test_training_config_has_no_dead_cv_fields() -> None:
+    """Removed validation fields cannot be reintroduced silently."""
+    config = TrainingConfig(
+        experiment_name="baseline",
+        data=DataConfig(raw_path=Path("data/raw/telco_customer_churn.csv")),
+    )
+    assert not hasattr(config, "cv_folds")
+    assert not hasattr(config, "scoring")
 
 
 @pytest.mark.parametrize("filename", ["data.yaml", "train.yaml"])

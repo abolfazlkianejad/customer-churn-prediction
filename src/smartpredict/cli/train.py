@@ -33,6 +33,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--plots-dir", type=Path, help="Output directory for plots.")
     parser.add_argument(
+        "--decision-threshold",
+        type=float,
+        default=None,
+        help=(
+            "Locked probability cutoff for the final isolated test report. "
+            "Omit to preserve the threshold already saved in the bundle."
+        ),
+    )
+    parser.add_argument(
         "--overwrite",
         action="store_true",
         help="Replace existing artifacts with the names configured in train.yaml.",
@@ -60,6 +69,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             reports_dir=args.reports_dir,
             plots_dir=args.plots_dir,
             overwrite=args.overwrite,
+            decision_threshold=args.decision_threshold,
         )
     except SmartPredictError as exc:
         logger.error("Training workflow failed: %s", exc)

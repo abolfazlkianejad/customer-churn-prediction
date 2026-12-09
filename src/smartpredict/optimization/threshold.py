@@ -26,6 +26,12 @@ from smartpredict.core.logging import get_logger
 
 logger = get_logger(__name__)
 BASELINE_THRESHOLD = 0.5
+# Bumped from 1.0 when the report gained additive evidence fields such as
+# ``business_costs``, ``baseline_vs_selected``, ``eligible_thresholds``,
+# ``fallback_used``, and per-threshold error counts. Version 1.0 reports remain
+# readable; see ``SUPPORTED_THRESHOLD_REPORT_SCHEMA_VERSIONS``.
+THRESHOLD_REPORT_SCHEMA_VERSION = "1.1"
+SUPPORTED_THRESHOLD_REPORT_SCHEMA_VERSIONS = frozenset({"1.0", "1.1"})
 
 
 @dataclass(frozen=True)
@@ -38,6 +44,9 @@ class ThresholdMetrics:
     f1: float
     accuracy: float
     specificity: float
+    false_positives: int
+    false_negatives: int
+    expected_cost_per_record: float | None
     selection_score: float
     eligible: bool
 
@@ -50,6 +59,9 @@ class ThresholdMetrics:
             "f1": self.f1,
             "accuracy": self.accuracy,
             "specificity": self.specificity,
+            "false_positives": self.false_positives,
+            "false_negatives": self.false_negatives,
+            "expected_cost_per_record": self.expected_cost_per_record,
             "selection_score": self.selection_score,
             "eligible": self.eligible,
         }
@@ -62,7 +74,7 @@ class ThresholdAnalysisResult:
     source_split: str
     criterion: str
     weights: dict[str, float]
-    constraints: dict[str, float | None]
+    constraints: dict[str, Any]
     baseline_threshold: float
     rows: tuple[ThresholdMetrics, ...]
     selected: ThresholdMetrics
@@ -75,15 +87,37 @@ class ThresholdAnalysisResult:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-safe threshold analysis report."""
         return {
-            "schema_version": "1.0",
+            "schema_version": THRESHOLD_REPORT_SCHEMA_VERSION,
             "source_split": self.source_split,
             "criterion": self.criterion,
             "weights": dict(self.weights),
             "constraints": dict(self.constraints),
+            "business_costs": {
+                "false_positive_cost": self.constraints.get("false_positive_cost"),
+                "false_negative_cost": self.constraints.get("false_negative_cost"),
+                "basis": self.constraints.get("cost_basis", "not_provided"),
+                "note": (
+                    "Scenario assumption only; no measured customer economics "
+                    "were supplied."
+                ),
+            },
             "baseline_threshold": self.baseline_threshold,
             "selected_threshold": self.selected.threshold,
             "selected_metrics": self.selected.to_dict(),
             "baseline_metrics": self.baseline.to_dict(),
+            "baseline_vs_selected": {
+                "precision_delta": self.selected.precision - self.baseline.precision,
+                "recall_delta": self.selected.recall - self.baseline.recall,
+                "f1_delta": self.selected.f1 - self.baseline.f1,
+                "accuracy_delta": self.selected.accuracy - self.baseline.accuracy,
+                "expected_cost_delta_per_record": (
+                    None
+                    if self.selected.expected_cost_per_record is None
+                    or self.baseline.expected_cost_per_record is None
+                    else self.selected.expected_cost_per_record
+                    - self.baseline.expected_cost_per_record
+                ),
+            },
             "eligible_thresholds": self.eligible_count,
             "fallback_used": self.fallback_used,
             "thresholds": [row.to_dict() for row in self.rows],
@@ -106,9 +140,16 @@ def _threshold_grid(config: ThresholdConfig) -> list[float]:
 
 
 def _selection_score(
-    metrics: dict[str, float], config: ThresholdConfig
+    metrics: dict[str, float],
+    config: ThresholdConfig,
+    expected_cost: float | None,
 ) -> float:
-    """Apply the configured business objective to one metric row."""
+    """Apply the configured objective to one metric row.
+
+    Optuna-style selection always maximizes ``selection_score``. A cost
+    objective is therefore stored as negative expected cost, making the
+    cheapest eligible threshold the maximum.
+    """
     if config.criterion is ThresholdCriterion.WEIGHTED_SCORE:
         return float(
             sum(
@@ -117,6 +158,11 @@ def _selection_score(
                 if name in metrics
             )
         )
+    if config.criterion is ThresholdCriterion.EXPECTED_COST:
+        if expected_cost is None:  # pragma: no cover - guarded by config
+            msg = "Expected-cost criterion requires an illustrative cost pair."
+            raise OptimizationError(msg)
+        return -expected_cost
     return float(metrics[config.criterion.value])
 
 
@@ -127,6 +173,7 @@ def _metrics_at_threshold(
     labels = (scores >= threshold).astype(int)
     true_negative = int(np.sum((truth == 0) & (labels == 0)))
     false_positive = int(np.sum((truth == 0) & (labels == 1)))
+    false_negative = int(np.sum((truth == 1) & (labels == 0)))
     values = {
         "precision": float(
             precision_score(truth, labels, pos_label=1, zero_division=0)
@@ -140,6 +187,15 @@ def _metrics_at_threshold(
             else 0.0
         ),
     }
+    expected_cost: float | None = None
+    if (
+        config.false_positive_cost is not None
+        and config.false_negative_cost is not None
+    ):
+        expected_cost = (
+            false_positive * config.false_positive_cost
+            + false_negative * config.false_negative_cost
+        ) / truth.size
     eligible = True
     for key, minimum in (
         ("precision", config.min_precision),
@@ -156,7 +212,10 @@ def _metrics_at_threshold(
         f1=values["f1"],
         accuracy=values["accuracy"],
         specificity=values["specificity"],
-        selection_score=_selection_score(values, config),
+        false_positives=false_positive,
+        false_negatives=false_negative,
+        expected_cost_per_record=expected_cost,
+        selection_score=_selection_score(values, config, expected_cost),
         eligible=eligible,
     )
 
@@ -184,11 +243,22 @@ def analyze_thresholds(
         OptimizationError: If probabilities are invalid or the grid is unusable.
 
     """
-    truth = np.asarray(y_true, dtype=int)
-    scores = np.asarray(probabilities, dtype=float)
+    try:
+        truth = np.asarray(y_true)
+        scores = np.asarray(probabilities, dtype=float)
+    except (TypeError, ValueError) as exc:
+        msg = "Threshold inputs must be numeric binary labels and probabilities."
+        raise OptimizationError(msg) from exc
     if truth.ndim != 1 or scores.ndim != 1 or truth.shape != scores.shape:
         msg = "Threshold inputs must be equal-length one-dimensional arrays."
         raise OptimizationError(msg)
+    if truth.size == 0:
+        msg = "Threshold analysis requires at least one validation row."
+        raise OptimizationError(msg)
+    if not np.isin(truth, [0, 1]).all():
+        msg = "Threshold labels must be binary values 0 or 1."
+        raise OptimizationError(msg)
+    truth = truth.astype(int)
     if scores.size == 0:
         msg = "Threshold analysis requires at least one validation row."
         raise OptimizationError(msg)
@@ -240,6 +310,9 @@ def analyze_thresholds(
             "min_precision": config.min_precision,
             "min_recall": config.min_recall,
             "min_specificity": config.min_specificity,
+            "false_positive_cost": config.false_positive_cost,
+            "false_negative_cost": config.false_negative_cost,
+            "cost_basis": config.cost_basis,
         },
         baseline_threshold=BASELINE_THRESHOLD,
         rows=rows,

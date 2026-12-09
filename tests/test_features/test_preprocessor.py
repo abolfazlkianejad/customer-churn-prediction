@@ -22,6 +22,7 @@ from smartpredict.data.validation import validate_dataset
 from smartpredict.features.preprocessor import (
     build_preprocessor,
     fit_transform_features,
+    prepare_features_frame,
 )
 
 
@@ -168,3 +169,37 @@ def test_unsupported_imputation_raises(prepared_data: PreparedData) -> None:
     config = FeatureConfig(numeric_imputation=ImputationStrategy.DROP)
     with pytest.raises(FeatureEngineeringError, match="Unsupported numeric"):
         build_preprocessor(prepared_data.spec, config)
+
+
+def test_prepare_features_frame_rejects_missing_declared_column(
+    prepared_data: PreparedData,
+) -> None:
+    """Missing declared model inputs must fail loudly, not be skipped."""
+    frame = prepared_data.split.train.drop(columns=["tenure"])
+
+    with pytest.raises(FeatureEngineeringError, match="tenure"):
+        prepare_features_frame(frame, prepared_data.spec)
+
+
+def test_prepare_features_frame_rejects_missing_categorical_column(
+    prepared_data: PreparedData,
+) -> None:
+    """Categorical schema columns are also required at preparation time."""
+    frame = prepared_data.split.train.drop(columns=["Contract"])
+
+    with pytest.raises(FeatureEngineeringError, match="Contract"):
+        prepare_features_frame(frame, prepared_data.spec)
+
+
+def test_prepare_features_frame_allows_extra_columns_and_valid_input(
+    prepared_data: PreparedData,
+) -> None:
+    """Extra columns do not break preparation of valid declared inputs."""
+    frame = prepared_data.split.train.copy()
+    frame["unexpected_extra"] = "ignored"
+
+    prepared = prepare_features_frame(frame, prepared_data.spec)
+
+    assert "unexpected_extra" in prepared.columns
+    assert prepared["tenure"].dtype == np.float64
+    assert prepared["Contract"].dtype == object
