@@ -67,7 +67,12 @@ def test_write_json_artifact_rejects_non_serializable_data(tmp_path: Path) -> No
 
 
 def test_metadata_update_is_additive_and_threshold_is_readable() -> None:
-    """Optimization metadata preserves all prior training information."""
+    """Optimization metadata preserves prior training information.
+
+    The threshold payload intentionally uses the legacy 1.0 shape (no
+    ``baseline_metrics``, ``business_costs``, ``baseline_vs_selected``, or
+    ``thresholds``) to prove older reports remain mergeable.
+    """
     metadata = {
         "schema_version": "1.0",
         "model": {"selected": "xgboost", "parameters": {"max_depth": 4}},
@@ -75,6 +80,7 @@ def test_metadata_update_is_additive_and_threshold_is_readable() -> None:
         "trained_at": "2026-01-01T00:00:00+00:00",
     }
     threshold_report = {
+        "schema_version": "1.0",
         "selected_threshold": 0.37,
         "baseline_threshold": 0.5,
         "source_split": "validation",
@@ -94,6 +100,7 @@ def test_metadata_update_is_additive_and_threshold_is_readable() -> None:
     assert updated["trained_at"] == metadata["trained_at"]
     assert updated["optimization"]["completed_trials"] == 3
     assert updated["decision_threshold"]["selected_threshold"] == 0.37
+    assert updated["decision_threshold"]["schema_version"] == "1.0"
     assert read_decision_threshold(updated) == 0.37
     assert read_decision_threshold({}) == 0.5
 

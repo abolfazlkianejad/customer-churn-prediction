@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -16,7 +14,11 @@ from sklearn.pipeline import Pipeline
 
 from smartpredict.config.loader import load_dataset_spec, load_training_config
 from smartpredict.config.schema import DatasetSpec, TrainingConfig
-from smartpredict.core.exceptions import OptimizationError
+from smartpredict.core.exceptions import (
+    ArtifactError,
+    DataValidationError,
+    OptimizationError,
+)
 from smartpredict.core.logging import get_logger
 from smartpredict.core.paths import ensure_directory
 from smartpredict.data.loader import load_csv
@@ -27,8 +29,8 @@ from smartpredict.features.preprocessor import (
     build_preprocessor,
     prepare_features_frame,
 )
-from smartpredict.models.artifacts import build_artifact_paths
 from smartpredict.models.factory import create_model
+from smartpredict.models.loader import load_validated_bundle
 from smartpredict.models.metadata import merge_optimization_metadata
 from smartpredict.models.prediction import binary_targets, generate_predictions
 from smartpredict.optimization.artifacts import (
@@ -110,12 +112,40 @@ class OptimizationInputs:
     metadata_path: Path
 
 
+def _compact_cv_result(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Strip large fold index arrays from metadata while retaining variability."""
+    compact = dict(result)
+    folds = compact.get("folds")
+    if isinstance(folds, list):
+        compact["folds"] = [
+            {
+                key: value
+                for key, value in dict(fold).items()
+                if key not in {"fit_indices", "validation_indices"}
+            }
+            for fold in folds
+            if isinstance(fold, Mapping)
+        ]
+    return compact
+
+
 def _validated_frame(frame: pd.DataFrame, spec: DatasetSpec) -> pd.DataFrame:
-    """Validate one split against the dataset contract."""
+    """Validate one split against the dataset contract.
+
+    Raises:
+        OptimizationError: If the split violates the declared dataset contract.
+            The public optimization entry point documents this exception type,
+            so data-contract failures are translated at the boundary.
+
+    """
     coerced, report = validate_dataset(
         frame, DatasetSchema.from_spec(spec), require_target=True
     )
-    report.raise_if_invalid()
+    try:
+        report.raise_if_invalid()
+    except DataValidationError as exc:
+        msg = f"Optimization input validation failed: {exc}"
+        raise OptimizationError(msg) from exc
     return coerced
 
 
@@ -144,27 +174,19 @@ def load_optimization_inputs(
             msg = f"Optimization requires the {label} split at {path}."
             raise OptimizationError(msg)
 
-    artifact_paths = build_artifact_paths(config.artifacts)
-    for label in ("best_model", "preprocessor", "metadata"):
-        if not artifact_paths[label].is_file():
-            msg = (
-                f"Optimization requires the saved '{label}' artifact at "
-                f"{artifact_paths[label]}."
-            )
-            raise OptimizationError(msg)
-
     try:
+        bundle = load_validated_bundle()
         train_frame = load_csv(train_path).frame
         validation_frame = load_csv(validation_path).frame
-        baseline_model = joblib.load(artifact_paths["best_model"])
-        baseline_preprocessor = joblib.load(artifact_paths["preprocessor"])
-        metadata = json.loads(artifact_paths["metadata"].read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
+    except ArtifactError as exc:
+        msg = f"Optimization requires a valid saved baseline bundle: {exc}"
+        raise OptimizationError(msg) from exc
+    except (OSError, ValueError) as exc:
         msg = f"Could not load optimization inputs: {exc}"
         raise OptimizationError(msg) from exc
-    if not isinstance(metadata, dict):
-        msg = "Saved model metadata must be a JSON object."
-        raise OptimizationError(msg)
+    baseline_model = bundle.model
+    baseline_preprocessor = bundle.preprocessor
+    metadata = bundle.metadata
 
     model_section = metadata.get("model")
     if not isinstance(model_section, Mapping):
@@ -189,7 +211,7 @@ def load_optimization_inputs(
         baseline_model=baseline_model,
         baseline_preprocessor=baseline_preprocessor,
         metadata=dict(metadata),
-        metadata_path=artifact_paths["metadata"],
+        metadata_path=bundle.paths["metadata"],
     )
 
 
@@ -335,125 +357,130 @@ def run_optimization_pipeline(
     study, created, storage_path = create_or_load_study(
         optimization, resume=resume, output_dir=destination
     )
-    study_result = run_optimization(
-        study,
-        objective,
-        optimization,
-        storage_path=storage_path,
-        created=created,
-        resumed=not created,
-    )
-    optimized_params = merge_parameters(
-        inputs.baseline_params, study_result.best_params
-    )
+    study_result: StudyResult | None = None
+    try:
+        study_result = run_optimization(
+            study,
+            objective,
+            optimization,
+            storage_path=storage_path,
+            created=created,
+            resumed=not created,
+        )
+        optimized_params = merge_parameters(
+            inputs.baseline_params, study_result.best_params
+        )
 
-    optimized_validation = _optimized_validation(
-        train_frame,
-        validation_frame,
-        spec,
-        config,
-        optimized_params,
-        preprocessor_factory=preprocessor_factory,
-        model_factory=model_factory,
-    )
-    threshold = analyze_thresholds(
-        binary_targets(validation_frame[spec.target_column], spec.positive_label),
-        baseline_probabilities,
-        optimization.threshold,
-        source_split="validation",
-    )
-    threshold_report = threshold.to_dict()
+        optimized_validation = _optimized_validation(
+            train_frame,
+            validation_frame,
+            spec,
+            config,
+            optimized_params,
+            preprocessor_factory=preprocessor_factory,
+            model_factory=model_factory,
+        )
+        threshold = analyze_thresholds(
+            binary_targets(validation_frame[spec.target_column], spec.positive_label),
+            baseline_probabilities,
+            optimization.threshold,
+            source_split="validation",
+        )
+        threshold_report = threshold.to_dict()
 
-    plot_paths = dict(save_study_plots(study_result.study, destination))
-    plot_paths.update(save_threshold_plots(threshold, destination))
+        plot_paths = dict(save_study_plots(study_result.study, destination))
+        plot_paths.update(save_threshold_plots(threshold, destination))
 
-    full_study_report = study_report(
-        study_result,
-        optimization,
-        baseline_params=inputs.baseline_params,
-        optimized_params=optimized_params,
-    )
-    best_report = best_parameters_report(
-        study_result,
-        optimization,
-        baseline_params=inputs.baseline_params,
-        optimized_params=optimized_params,
-    )
-    comparison = build_comparison_report(
-        optimization,
-        study_result,
-        baseline_name=inputs.baseline_name,
-        baseline_params=inputs.baseline_params,
-        baseline_metrics=baseline_validation,
-        optimized_params=optimized_params,
-        optimized_metrics=optimized_validation,
-        threshold_report=threshold_report,
-    )
-    artifacts = save_optimization_artifacts(
-        destination,
-        study_report=full_study_report,
-        best_parameters=best_report,
-        comparison=comparison,
-        threshold_analysis=threshold_report,
-        plot_paths=plot_paths,
-    )
+        full_study_report = study_report(
+            study_result,
+            optimization,
+            baseline_params=inputs.baseline_params,
+            optimized_params=optimized_params,
+        )
+        best_report = best_parameters_report(
+            study_result,
+            optimization,
+            baseline_params=inputs.baseline_params,
+            optimized_params=optimized_params,
+        )
+        comparison = build_comparison_report(
+            optimization,
+            study_result,
+            baseline_name=inputs.baseline_name,
+            baseline_params=inputs.baseline_params,
+            baseline_metrics=baseline_validation,
+            optimized_params=optimized_params,
+            optimized_metrics=optimized_validation,
+            threshold_report=threshold_report,
+        )
+        artifacts = save_optimization_artifacts(
+            destination,
+            study_report=full_study_report,
+            best_parameters=best_report,
+            comparison=comparison,
+            threshold_analysis=threshold_report,
+            plot_paths=plot_paths,
+        )
 
-    cv_result = study_result.best_trial.user_attrs.get("cv_result") or {}
-    metadata_payload: dict[str, Any] = {
-        "schema_version": "1.0",
-        "generated_at": study_result.finished_at,
-        "experiment": {
-            "name": config.experiment_name,
-            "seed": seed,
-            "model_type": optimization.model_type.value,
-            "study_name": study_result.study.study_name,
-            "metric": optimization.metric.value,
-            "configured_direction": optimization.direction.value,
-            "objective_direction": study_result.objective_direction,
-            "duration_seconds": study_result.duration_seconds,
-            "completed_trials": study_result.completed_trials,
-            "failed_trials": study_result.failed_trials,
-        },
-        "baseline_parameters": dict(inputs.baseline_params),
-        "optimized_parameters": dict(optimized_params),
-        "cross_validation": dict(cv_result),
-        "validation_metrics": {
-            "baseline": dict(baseline_validation.metrics),
-            "optimized_candidate": dict(optimized_validation.metrics),
-        },
-        "selected_threshold": threshold.selected.threshold,
-        "selected_threshold_metrics": threshold.selected.to_dict(),
-        "threshold_0_5_metrics": threshold.baseline.to_dict(),
-        "optimized_candidate_deployed": False,
-        "test_split_evaluated": False,
-    }
-    updated_metadata = merge_optimization_metadata(
-        inputs.metadata,
-        optimization=metadata_payload,
-        threshold_report=threshold_report,
-    )
-    artifacts["model_metadata"] = write_json_artifact(
-        inputs.metadata_path, updated_metadata
-    )
+        cv_result = study_result.best_trial.user_attrs.get("cv_result") or {}
+        metadata_payload: dict[str, Any] = {
+            "schema_version": "2.0",
+            "generated_at": study_result.finished_at,
+            "experiment": {
+                "name": config.experiment_name,
+                "seed": seed,
+                "model_type": optimization.model_type.value,
+                "study_name": study_result.study.study_name,
+                "metric": optimization.metric.value,
+                "configured_direction": optimization.direction.value,
+                "objective_direction": study_result.objective_direction,
+                "duration_seconds": study_result.duration_seconds,
+                "completed_trials": study_result.completed_trials,
+                "failed_trials": study_result.failed_trials,
+            },
+            "baseline_parameters": dict(inputs.baseline_params),
+            "optimized_parameters": dict(optimized_params),
+            "cross_validation": _compact_cv_result(cv_result),
+            "validation_metrics": {
+                "baseline": dict(baseline_validation.metrics),
+                "optimized_candidate": dict(optimized_validation.metrics),
+            },
+            "selected_threshold": threshold.selected.threshold,
+            "selected_threshold_metrics": threshold.selected.to_dict(),
+            "threshold_0_5_metrics": threshold.baseline.to_dict(),
+            "optimized_candidate_deployed": False,
+            "test_split_evaluated": False,
+        }
+        updated_metadata = merge_optimization_metadata(
+            inputs.metadata,
+            optimization=metadata_payload,
+            threshold_report=threshold_report,
+        )
+        artifacts["model_metadata"] = write_json_artifact(
+            inputs.metadata_path, updated_metadata
+        )
 
-    result = OptimizationResult(
-        config=config,
-        study_result=study_result,
-        baseline_parameters=dict(inputs.baseline_params),
-        optimized_parameters=optimized_params,
-        baseline_validation=baseline_validation,
-        optimized_validation=optimized_validation,
-        threshold=threshold,
-        comparison=comparison,
-        metadata=updated_metadata,
-        artifacts=artifacts,
-    )
-    logger.info(
-        "Optimization workflow complete: threshold=%.2f selected_source=%s",
-        threshold.selected.threshold,
-        threshold.source_split,
-    )
-    return result
+        result = OptimizationResult(
+            config=config,
+            study_result=study_result,
+            baseline_parameters=dict(inputs.baseline_params),
+            optimized_parameters=optimized_params,
+            baseline_validation=baseline_validation,
+            optimized_validation=optimized_validation,
+            threshold=threshold,
+            comparison=comparison,
+            metadata=updated_metadata,
+            artifacts=artifacts,
+        )
+        logger.info(
+            "Optimization workflow complete: threshold=%.2f selected_source=%s",
+            threshold.selected.threshold,
+            threshold.source_split,
+        )
+        return result
+    finally:
+        if study_result is not None:
+            study_result.close()
 
 
 def run_optimization_workflow(

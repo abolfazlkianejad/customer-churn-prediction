@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -63,6 +64,7 @@ class StudyResult:
     duration_seconds: float
     started_at: str
     finished_at: str
+    _closed: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def best_trial(self) -> Any:
@@ -70,6 +72,13 @@ class StudyResult:
         if self.best_value is None:
             return None
         return self.study.best_trial
+
+    def close(self) -> None:
+        """Close Optuna's SQLite storage once; safe to call more than once."""
+        if self._closed:
+            return
+        close_optuna_storage(self.study)
+        object.__setattr__(self, "_closed", True)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-safe study summary."""
@@ -94,6 +103,26 @@ class StudyResult:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
         }
+
+
+def close_optuna_storage(study: Any) -> None:
+    """Dispose Optuna SQLAlchemy sessions/engines when the backend supports it."""
+    storage = getattr(study, "_storage", None)
+    if storage is None:
+        return
+    backends = (storage, getattr(storage, "_backend", None))
+    for owner in backends:
+        if owner is None:
+            continue
+        remove_session = getattr(owner, "remove_session", None)
+        if callable(remove_session):
+            with suppress(Exception):  # best-effort cleanup must not mask results
+                remove_session()
+        engine = getattr(owner, "engine", None)
+        dispose = getattr(engine, "dispose", None)
+        if callable(dispose):
+            with suppress(Exception):  # best-effort cleanup must not mask results
+                dispose()
 
 
 def create_or_load_study(
@@ -126,7 +155,10 @@ def create_or_load_study(
 
     try:
         sampler = optuna.samplers.TPESampler(seed=config.seed)
-        pruner = optuna.pruners.MedianPruner(n_startup_trials=3, n_warmup_steps=2)
+        # Every objective is a single five-fold score with no intermediate
+        # trial.report() calls. A MedianPruner here could never trigger and
+        # falsely implied pruning was active; keep the study explicitly unpruned.
+        pruner = optuna.pruners.NopPruner()
     except Exception as exc:  # noqa: BLE001
         msg = f"Could not configure Optuna sampler or pruner: {exc}"
         raise OptimizationError(msg) from exc
@@ -217,58 +249,62 @@ def run_optimization(
     started_at = datetime.now(tz=UTC).isoformat()
     started = perf_counter()
     try:
-        study.optimize(
-            objective,
-            n_trials=config.n_trials,
-            timeout=config.timeout_seconds,
-            catch=(Exception,),
-            gc_after_trial=True,
-            show_progress_bar=False,
-        )
-    except Exception as exc:  # noqa: BLE001
-        msg = f"Optuna optimization stopped unexpectedly: {exc}"
-        raise OptimizationError(msg) from exc
-    duration = round(perf_counter() - started, 6)
-    finished_at = datetime.now(tz=UTC).isoformat()
+        try:
+            study.optimize(
+                objective,
+                n_trials=config.n_trials,
+                timeout=config.timeout_seconds,
+                catch=(Exception,),
+                gc_after_trial=True,
+                show_progress_bar=False,
+            )
+        except Exception as exc:  # noqa: BLE001
+            msg = f"Optuna optimization stopped unexpectedly: {exc}"
+            raise OptimizationError(msg) from exc
+        duration = round(perf_counter() - started, 6)
+        finished_at = datetime.now(tz=UTC).isoformat()
 
-    completed, failed, pruned = _count_states(study)
-    if completed == 0:
-        msg = (
-            f"Optuna study '{study.study_name}' finished without any completed trial; "
-            f"{failed} trials failed and {pruned} were pruned."
-        )
-        raise OptimizationError(msg)
+        completed, failed, pruned = _count_states(study)
+        if completed == 0:
+            msg = (
+                f"Optuna study '{study.study_name}' finished without any "
+                f"completed trial; {failed} trials failed and {pruned} were pruned."
+            )
+            raise OptimizationError(msg)
 
-    best_trial = study.best_trial
-    best_params = {str(key): value for key, value in best_trial.params.items()}
-    result = StudyResult(
-        study=study,
-        storage_path=storage_path,
-        created=created,
-        resumed=resumed,
-        objective_direction="maximize",
-        configured_metric=config.metric.value,
-        configured_direction=config.direction.value,
-        best_value=float(best_trial.value),
-        best_params=best_params,
-        completed_trials=completed,
-        failed_trials=failed,
-        pruned_trials=pruned,
-        total_trials=len(study.trials),
-        duration_seconds=duration,
-        started_at=started_at,
-        finished_at=finished_at,
-    )
-    logger.info(
-        "Optimization finished: completed=%s failed=%s pruned=%s "
-        "best=%.6f seconds=%.2f",
-        completed,
-        failed,
-        pruned,
-        result.best_value,
-        duration,
-    )
-    return result
+        best_trial = study.best_trial
+        best_params = {str(key): value for key, value in best_trial.params.items()}
+        result = StudyResult(
+            study=study,
+            storage_path=storage_path,
+            created=created,
+            resumed=resumed,
+            objective_direction="maximize",
+            configured_metric=config.metric.value,
+            configured_direction=config.direction.value,
+            best_value=float(best_trial.value),
+            best_params=best_params,
+            completed_trials=completed,
+            failed_trials=failed,
+            pruned_trials=pruned,
+            total_trials=len(study.trials),
+            duration_seconds=duration,
+            started_at=started_at,
+            finished_at=finished_at,
+        )
+        logger.info(
+            "Optimization finished: completed=%s failed=%s pruned=%s "
+            "best=%.6f seconds=%.2f",
+            completed,
+            failed,
+            pruned,
+            result.best_value,
+            duration,
+        )
+        return result
+    except BaseException:
+        close_optuna_storage(study)
+        raise
 
 
 def _fallback_plot(path: Path, message: str) -> None:
@@ -372,6 +408,24 @@ def study_report(
         "test_split": None,
         "note": "The test split was not loaded during optimization.",
     }
+    report["budget"] = {
+        "configured_trials": config.n_trials,
+        "completed_trials": result.completed_trials,
+        "failed_trials": result.failed_trials,
+        "pruned_trials": result.pruned_trials,
+        "timeout_seconds": config.timeout_seconds,
+        "seed": config.seed,
+    }
+    report["interpretation"] = {
+        "cv_metric": config.metric.value,
+        "cv_folds": config.cv_folds,
+        "holdout_validation": "reported separately in model_comparison.json",
+        "test": "not evaluated in this phase",
+        "claim_limit": (
+            f"{config.n_trials} TPE trials over this search space are a bounded "
+            "heuristic search, not evidence of a global optimum."
+        ),
+    }
     return report
 
 
@@ -399,4 +453,16 @@ def best_parameters_report(
         "optimized_parameters": dict(optimized_params),
         "completed_trials": result.completed_trials,
         "failed_trials": result.failed_trials,
+        "interpretation": {
+            "cv_metric": config.metric.value,
+            "cv_folds": config.cv_folds,
+            "budget_note": (
+                f"Best of {result.completed_trials} seeded TPE trials; this is a "
+                "bounded search result, not a globally optimal configuration."
+            ),
+            "deployment_note": (
+                "These parameters are candidates only; the deployed model remains "
+                "the baseline until a separate test evaluation is performed."
+            ),
+        },
     }

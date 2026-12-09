@@ -19,8 +19,11 @@ from smartpredict.config.schema import (
     ThresholdConfig,
     TrainingConfig,
 )
+from smartpredict.core.exceptions import OptimizationError
 from smartpredict.models.artifacts import build_artifact_paths
 from smartpredict.models.training import TrainingService
+from smartpredict.optimization import pipeline as pipeline_module
+from smartpredict.optimization import study as study_module
 from smartpredict.optimization.pipeline import (
     OptimizationInputs,
     load_optimization_inputs,
@@ -68,7 +71,9 @@ def _synthetic_model_factory(name: str, params: Mapping[str, Any]) -> Any:
 
 
 def test_pipeline_generates_artifacts_and_updates_metadata(
-    prepared_training_data: dict[str, Any], tmp_path: Path
+    prepared_training_data: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A synthetic run produces all artifacts without touching the test split."""
     spec = prepared_training_data["spec"]
@@ -108,12 +113,31 @@ def test_pipeline_generates_artifacts_and_updates_metadata(
         metadata_path=metadata_path,
     )
 
+    close_calls: list[Any] = []
+    original_close = study_module.close_optuna_storage
+    original_save_study_plots = pipeline_module.save_study_plots
+
+    def tracked_close(study: Any) -> None:
+        close_calls.append(study)
+        original_close(study)
+
+    def tracked_save_study_plots(study: Any, output_dir: Path) -> dict[str, str]:
+        assert not close_calls, "storage closed before study plotting finished"
+        return original_save_study_plots(study, output_dir)
+
+    monkeypatch.setattr(study_module, "close_optuna_storage", tracked_close)
+    monkeypatch.setattr(pipeline_module, "save_study_plots", tracked_save_study_plots)
+
     result = run_optimization_pipeline(
         config,
         spec,
         inputs,
         model_factory=_synthetic_model_factory,
     )
+
+    assert len(close_calls) == 1, "pipeline must close once before returning"
+    result.study_result.close()
+    assert len(close_calls) == 1, "returned study result cannot close twice"
 
     output_dir = tmp_path / "optimization"
     for filename in (
@@ -142,6 +166,12 @@ def test_pipeline_generates_artifacts_and_updates_metadata(
     assert updated_metadata["final_test"] == {"metrics": {"roc_auc": 0.837}}
     assert updated_metadata["decision_threshold"]["source_split"] == "validation"
     assert updated_metadata["optimization"]["test_split_evaluated"] is False
+    assert updated_metadata["optimization"]["schema_version"] == "2.0"
+    folds = updated_metadata["optimization"]["cross_validation"]["folds"]
+    assert all(
+        "fit_indices" not in fold and "validation_indices" not in fold
+        for fold in folds
+    )
     assert result.threshold.source_split == "validation"
 
 
@@ -193,3 +223,133 @@ def test_loader_reads_only_train_and_validation_files(
 
     assert [path.name for path in loaded_paths] == ["train.csv", "validation.csv"]
     assert inputs.baseline_name == "xgboost"
+
+
+def test_invalid_optimization_data_is_rejected_before_optimization_starts(
+    prepared_training_data: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invalid processed rows are rejected before study, trial, or model work."""
+    spec: DatasetSpec = prepared_training_data["spec"]
+    config = _pipeline_config(
+        prepared_training_data["config"],
+        tmp_path / "optimization",
+        tmp_path / "models",
+    )
+    trained = TrainingService().train(
+        "logistic_regression",
+        prepared_training_data["config"].models["logistic_regression"],
+        prepared_training_data["features"],
+        prepared_training_data["y_train"],
+        prepared_training_data["split"].validation[spec.target_column],
+        seed=42,
+        positive_label=spec.positive_label,
+    )
+    invalid_train = prepared_training_data["split"].train.copy()
+    invalid_train.loc[invalid_train.index[0], spec.target_column] = "unknown-label"
+
+    inputs = OptimizationInputs(
+        train_frame=invalid_train,
+        validation_frame=prepared_training_data["split"].validation,
+        baseline_name="xgboost",
+        baseline_params={},
+        baseline_model=trained.model,
+        baseline_preprocessor=prepared_training_data["preprocessor"],
+        metadata={},
+        metadata_path=tmp_path / "models" / "model_metadata.json",
+    )
+
+    calls: list[str] = []
+
+    def forbidden_model_factory(name: str, params: Mapping[str, Any]) -> Any:
+        """Record any candidate-model construction attempt."""
+        calls.append("model_factory")
+        msg = "Invalid data reached model construction."
+        raise AssertionError(msg)
+
+    def forbidden_cross_validation(*_: Any, **__: Any) -> Any:
+        """Record any trial cross-validation attempt."""
+        calls.append("cross_validate_params")
+        msg = "Invalid data reached cross-validation."
+        raise AssertionError(msg)
+
+    def forbidden_study(*_: Any, **__: Any) -> Any:
+        """Record any Optuna study construction attempt."""
+        calls.append("create_or_load_study")
+        msg = "Invalid data reached study creation."
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(
+        pipeline_module, "cross_validate_params", forbidden_cross_validation
+    )
+    monkeypatch.setattr(pipeline_module, "create_or_load_study", forbidden_study)
+
+    with pytest.raises(OptimizationError, match="input validation failed"):
+        run_optimization_pipeline(
+            config,
+            spec,
+            inputs,
+            model_factory=forbidden_model_factory,
+        )
+
+    assert calls == []
+
+
+def test_pipeline_closes_study_when_later_stage_raises(
+    prepared_training_data: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An exception after optimization cannot bypass storage cleanup."""
+    spec: DatasetSpec = prepared_training_data["spec"]
+    config = _pipeline_config(
+        prepared_training_data["config"],
+        tmp_path / "optimization",
+        tmp_path / "models",
+    )
+    trained = TrainingService().train(
+        "logistic_regression",
+        prepared_training_data["config"].models["logistic_regression"],
+        prepared_training_data["features"],
+        prepared_training_data["y_train"],
+        prepared_training_data["split"].validation[spec.target_column],
+        seed=42,
+        positive_label=spec.positive_label,
+    )
+    inputs = OptimizationInputs(
+        train_frame=prepared_training_data["split"].train,
+        validation_frame=prepared_training_data["split"].validation,
+        baseline_name="xgboost",
+        baseline_params={},
+        baseline_model=trained.model,
+        baseline_preprocessor=prepared_training_data["preprocessor"],
+        metadata={},
+        metadata_path=tmp_path / "models" / "model_metadata.json",
+    )
+    close_calls = 0
+    original_close = study_module.close_optuna_storage
+
+    def tracked_close(study: Any) -> None:
+        nonlocal close_calls
+        close_calls += 1
+        original_close(study)
+
+    def fail_after_optimization(*args: Any, **kwargs: Any) -> Any:
+        msg = "synthetic later-stage failure"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(study_module, "close_optuna_storage", tracked_close)
+    monkeypatch.setattr(
+        pipeline_module, "_optimized_validation", fail_after_optimization
+    )
+
+    with pytest.raises(RuntimeError, match="synthetic later-stage failure"):
+        run_optimization_pipeline(
+            config,
+            spec,
+            inputs,
+            model_factory=_synthetic_model_factory,
+        )
+
+    assert close_calls == 1
