@@ -4,6 +4,18 @@ SmartPredict is an end-to-end **machine-learning engineering demonstration** for
 
 > **Status: portfolio / research demonstration, not a validated commercial or production decision system.** Local tests, browser checks, and artifact reproduction are not claims of external validation, calibration acceptance, fairness, monitoring, or production readiness. **Docker runtime and remote GitHub Actions are not claimed verified.**
 
+## What This Project Demonstrates
+
+- **Modular ML engineering:** typed configuration, strict data validation, deterministic stratified splitting, and training-only preprocessing with the same saved pipeline used at inference.
+- **Evaluation discipline:** multi-model validation comparison, validation-only Optuna development, locked decision-threshold analysis, honest final-test reporting, and explicit documentation of test-set inspection history and statistical limits.
+- **Explainability:** offline SHAP TreeExplainer global and local explanations from the saved bundle, with no causality claim.
+- **Inference service:** FastAPI with `X-API-Key`, validated artifact loading, structured errors, strict request limits, single/batch prediction, and safe model metadata.
+- **Presentation layer:** Streamlit dashboard using HTTPX to call FastAPI, with schema-driven forms and atomic CSV batch chunks; the dashboard never loads model artifacts or duplicates preprocessing.
+- **Quality discipline:** pytest suites for core, API, deployment, optimization, dashboard, and documentation; Ruff, Mypy, compile checks, and CI configuration.
+- **Deployment preparation:** pinned CPU runtime, optional Docker packaging with read-only artifact mounts, non-root container user, and manual Render/Streamlit Cloud preparation without a production-readiness claim.
+
+These are implemented capabilities in this repository; limitations and unverified operational claims remain documented in the sections below.
+
 ## Business problem
 
 Telecommunications companies need prioritization signals for retention, customer support, and capacity planning. Given one raw customer record, SmartPredict returns a binary churn indication (`Churn=Yes` versus `No`) and a positive-class probability. The operational label is **not a causal effect** and should not automatically trigger customer treatment or account action without business, privacy, fairness, and human-review controls.
@@ -181,7 +193,7 @@ SMARTPREDICT_HEALTHCHECK_TIMEOUT_SECONDS=3.0
 
 Full safe example: `.env.example`. Use `.env` only locally with restrictive filesystem permissions; production should use a secret manager/environment injection. `SMARTPREDICT_API_KEY` is required when authentication is enabled. Production cannot disable authentication. `SMARTPREDICT_ALLOW_UNAUTHENTICATED=true` is only a local/testing escape and is rejected in production; do not recommend or use it for deployment. Keep `SMARTPREDICT_ALLOW_UNAUTHENTICATED=false`.
 
-Generate a key with a trusted secrets manager or `secrets.token_urlsafe`, **without printing it in output**, store it in ignored local configuration or inject it directly, and never put it in command history. Do not rotate automatically. If a real key was shared, committed, logged, or otherwise exposed, rotate it manually; see `docs/docker.md` and `final_security_audit.md`.
+Generate a key with a trusted secrets manager or `secrets.token_urlsafe`, **without printing it in output**, store it in ignored local configuration or inject it directly, and never put it in command history. Do not rotate automatically. If a real key was shared, committed, logged, or otherwise exposed, rotate it manually; see `docs/docker.md` and [final security audit](reports/production_readiness/final_security_audit.md).
 
 ### Streamlit server-side secrets
 
@@ -280,7 +292,7 @@ Confusion matrix `[[TN,FP],[FN,TP]] = [[687,89],[129,152]]`; `TN=687 FP=89 FN=12
 
 - Threshold selection uses **validation probabilities only**, never final test labels, at `criterion=weighted_score`, precision weight `.25`, recall `.50`, F1 `.25`, `min_precision=.60`, `min_recall=0`, `min_specificity=0`; candidate `.05.. .95` step `.01` plus `.50`.
 - `label = probability >= threshold`; locked saved `decision_threshold=0.46`; `source_split=validation`; `threshold_changed_after_test_evaluation=false`.
-- Against `.50`, `.46` has higher validation recall and 8 fewer FN but 23 more FP/lower precision/specificity. Its validation selection score `.5831775` vs `.5787681` at `.50`.
+- Against `.50`, `.46` has higher validation recall and **7 fewer FN but 17 more FP** (validation FN 121 vs 128; FP 102 vs 85), with lower precision/specificity. Its validation selection score `.5831775` vs `.5787681` at `.50`.
 - Illustrative costs `false_positive=1`, `false_negative=4`, `basis=illustrative_only`, no measured customer economics; `expected_cost` scenario not deployment evidence.
 - No business-value claim; choose recall/precision policy separately and revalidate without test tuning. No `0.5` silent reversion. See `docs/model_evaluation.md`.
 
@@ -507,7 +519,7 @@ SMARTPREDICT_MAX_BATCH_RECORDS=1000
 
 ### Streamlit Community Cloud dashboard
 
-Main file **`dashboard/app.py`**; requirements **`dashboard/requirements.txt`**; Python **3.13.4**; lightweight `streamlit`, `httpx==0.28.1`, `pandas`, `pytest`, no ML training stack. App remains `Streamlit → HTTPX Client → FastAPI → SmartPredict Core`, no model artifacts, no preprocessing, no `smartpredict` backend artifacts, no `joblib`/`xgboost`/`scikit-learn`/`optuna`, no direct model inference. No `PYTHONPATH` model path or key in UI.
+Main file **`dashboard/app.py`**; requirements **`dashboard/requirements.txt`**; Python **3.13.4**; lightweight `streamlit==1.68.0`, `httpx==0.28.1`, `pandas==2.3.0`, no ML training stack. pytest and other testing tools stay in development dependencies. App remains `Streamlit → HTTPX Client → FastAPI → SmartPredict Core`, no model artifacts, no preprocessing, no `smartpredict` backend artifacts, no `joblib`/`xgboost`/`scikit-learn`/`optuna`, no direct model inference. No `PYTHONPATH` model path or key in UI.
 
 Set **Streamlit server-side secrets** (not committed `.streamlit/secrets.toml`, not `st.text_input`, not browser JS):
 
@@ -580,7 +592,7 @@ python scripts\inference_smoke.py --limit 3
 - No license chosen; no release/publication; no remote setting changed; no commit/push performed.
 - No Streamlit Docker service; no production screenshots hiding secrets claim; no automated deployment; no monitoring; no model registry/rollback.
 - No performance/soak/concurrency/cross-platform guarantee; no future-data revalidation; no full accessibility/WCAG certification; no manual screen-reader audit.
-- Existing warnings retained; no `production-ready` declaration. Existing generated caches/artifacts not removed in Phase 1. See `final_security_audit.md`, `docker_runtime_verification.md`, `final_operational_verification.md`, `reports/deployment/cloud_deployment_preparation.md`.
+- Existing warnings retained; no `production-ready` declaration. Existing generated caches/artifacts not removed in Phase 1. See [final security audit](reports/production_readiness/final_security_audit.md), [Docker runtime verification](reports/production_readiness/docker_runtime_verification.md), [final operational verification](reports/production_readiness/final_operational_verification.md), and [cloud deployment preparation](reports/deployment/cloud_deployment_preparation.md).
 
 ## Future improvements
 
