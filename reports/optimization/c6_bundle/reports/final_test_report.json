@@ -1,0 +1,32 @@
+{
+  "selected_model": "xgboost",
+  "decision_policy": {
+    "decision_threshold": 0.33,
+    "source_split": "development_oof"
+  },
+  "test": {
+    "metrics": {
+      "accuracy": 0.7880794701986755,
+      "precision": 0.5826086956521739,
+      "recall": 0.7153024911032029,
+      "f1": 0.6421725239616614,
+      "specificity": 0.8144329896907216,
+      "roc_auc": 0.8445536926294163,
+      "pr_auc": 0.6744059552471506,
+      "brier": 0.13541316986083984,
+      "log_loss": 0.4166591167449951
+    },
+    "confusion_matrix": [
+      [
+        632,
+        144
+      ],
+      [
+        80,
+        201
+      ]
+    ],
+    "n_samples": 1057
+  },
+  "note": "C6 candidate confirmation; historical test set previously inspected."
+}

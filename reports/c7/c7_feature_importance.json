@@ -1,0 +1,372 @@
+[
+  {
+    "feature": "service_per_tenure",
+    "mean": 0.06108689957025735,
+    "std": 0.005598612115729645
+  },
+  {
+    "feature": "contract_rank",
+    "mean": 0.059990642986933,
+    "std": 0.01117871963173118
+  },
+  {
+    "feature": "InternetService_Fiber optic",
+    "mean": 0.012766674441691727,
+    "std": 0.006619240794178
+  },
+  {
+    "feature": "MonthlyCharges",
+    "mean": 0.012062606421477207,
+    "std": 0.0020445567182756246
+  },
+  {
+    "feature": "no_security_support",
+    "mean": 0.010664458945815625,
+    "std": 0.0075584575732713394
+  },
+  {
+    "feature": "avg_charge_per_tenure",
+    "mean": 0.008448317424423358,
+    "std": 0.0039805217297656835
+  },
+  {
+    "feature": "fiber_no_support",
+    "mean": 0.005568037017111438,
+    "std": 0.004567278938226744
+  },
+  {
+    "feature": "MultipleLines_No",
+    "mean": 0.004609512732640253,
+    "std": 0.004718997035513673
+  },
+  {
+    "feature": "OnlineBackup_No",
+    "mean": 0.003478801527835351,
+    "std": 0.0019558127971215306
+  },
+  {
+    "feature": "monthly_per_service",
+    "mean": 0.0030131255493543786,
+    "std": 0.002573866149359214
+  },
+  {
+    "feature": "PaperlessBilling_No",
+    "mean": 0.002813947943272321,
+    "std": 0.002919217613250735
+  },
+  {
+    "feature": "paperless_electronic",
+    "mean": 0.002442971119567772,
+    "std": 0.002255259394062594
+  },
+  {
+    "feature": "charge_residual",
+    "mean": 0.0024341236589359603,
+    "std": 0.0014248677415259936
+  },
+  {
+    "feature": "streaming_count",
+    "mean": 0.0019690146247723027,
+    "std": 0.0006006755592966349
+  },
+  {
+    "feature": "senior_month_to_month",
+    "mean": 0.0016893514961759282,
+    "std": 0.0005591105097283393
+  },
+  {
+    "feature": "tenure_per_contract_year",
+    "mean": 0.0012652388050837793,
+    "std": 0.0010860022328324926
+  },
+  {
+    "feature": "PhoneService_No",
+    "mean": 0.0010951159413668866,
+    "std": 8.467310423181695e-05
+  },
+  {
+    "feature": "month_to_month_electronic",
+    "mean": 0.00109250493175157,
+    "std": 0.0003919853397213786
+  },
+  {
+    "feature": "internet_no_security",
+    "mean": 0.0009853988324213248,
+    "std": 0.003355503619511543
+  },
+  {
+    "feature": "DeviceProtection_No",
+    "mean": 0.0008461788206989729,
+    "std": 0.00022173185262141216
+  },
+  {
+    "feature": "gender_Female",
+    "mean": 0.0007651189854424034,
+    "std": 0.0003684058689966242
+  },
+  {
+    "feature": "gender_Male",
+    "mean": 0.0007381988038651643,
+    "std": 0.0001536844853111013
+  },
+  {
+    "feature": "StreamingTV_Yes",
+    "mean": 0.0006807481931990989,
+    "std": 0.00014617180295079196
+  },
+  {
+    "feature": "Dependents_No",
+    "mean": 0.0006585333699979046,
+    "std": 0.00033908444869606166
+  },
+  {
+    "feature": "fiber_electronic",
+    "mean": 0.0006072520499001089,
+    "std": 0.0001992896484392215
+  },
+  {
+    "feature": "StreamingMovies_Yes",
+    "mean": 0.0005875348030363714,
+    "std": 0.00042741180126888695
+  },
+  {
+    "feature": "PaperlessBilling_Yes",
+    "mean": 0.0005354074162153167,
+    "std": 0.0005630783053162119
+  },
+  {
+    "feature": "MultipleLines_Yes",
+    "mean": 0.0005169309225473206,
+    "std": 0.00045153323653960545
+  },
+  {
+    "feature": "SeniorCitizen",
+    "mean": 0.00048046008995938916,
+    "std": 0.00024098043521708325
+  },
+  {
+    "feature": "PaymentMethod_Credit card (automatic)",
+    "mean": 0.00047975420122210456,
+    "std": 0.0011163509681393952
+  },
+  {
+    "feature": "PhoneService_Yes",
+    "mean": 0.0004642003843494891,
+    "std": 3.8550225845452815e-05
+  },
+  {
+    "feature": "Contract_One year",
+    "mean": 0.0003988549096708649,
+    "std": 9.876322560918891e-05
+  },
+  {
+    "feature": "StreamingMovies_No",
+    "mean": 0.00033932156390170665,
+    "std": 0.0001621155812121542
+  },
+  {
+    "feature": "StreamingTV_No",
+    "mean": 0.0003257574275335573,
+    "std": 3.4148220930799275e-05
+  },
+  {
+    "feature": "household_count",
+    "mean": 0.0002885533908049354,
+    "std": 0.00022609397165639918
+  },
+  {
+    "feature": "n_services",
+    "mean": 0.0002597635109132357,
+    "std": 3.443246306112179e-05
+  },
+  {
+    "feature": "senior_household",
+    "mean": 0.00016836404999138744,
+    "std": 6.47012198361417e-05
+  },
+  {
+    "feature": "PaymentMethod_Electronic check",
+    "mean": 0.0001379504501795692,
+    "std": 0.00010375539659728165
+  },
+  {
+    "feature": "PaymentMethod_Mailed check",
+    "mean": 0.00012310113901896623,
+    "std": 3.0207468050350977e-05
+  },
+  {
+    "feature": "Partner_Yes",
+    "mean": 0.00010671029596351911,
+    "std": 5.407152688203236e-05
+  },
+  {
+    "feature": "InternetService_No",
+    "mean": 0.00010341762654586528,
+    "std": 8.273967490738716e-05
+  },
+  {
+    "feature": "PaymentMethod_Bank transfer (automatic)",
+    "mean": 9.881567010989744e-05,
+    "std": 1.7019638649662134e-05
+  },
+  {
+    "feature": "TechSupport_Yes",
+    "mean": 9.212971505845324e-05,
+    "std": 0.0001885124665740619
+  },
+  {
+    "feature": "OnlineBackup_Yes",
+    "mean": 6.521657758220555e-05,
+    "std": 0.0004047001607055296
+  },
+  {
+    "feature": "tenure_group_7-12",
+    "mean": 5.927914584431537e-05,
+    "std": 6.978125629236567e-05
+  },
+  {
+    "feature": "Dependents_Yes",
+    "mean": 5.833203539058473e-05,
+    "std": 2.5511699695605146e-05
+  },
+  {
+    "feature": "DeviceProtection_Yes",
+    "mean": 5.5394582220436026e-05,
+    "std": 3.287103380714473e-05
+  },
+  {
+    "feature": "Partner_No",
+    "mean": 4.037209087990323e-05,
+    "std": 2.1556641703980902e-05
+  },
+  {
+    "feature": "tenure_group_25-48",
+    "mean": 1.513669997976752e-05,
+    "std": 1.4885048996098911e-05
+  },
+  {
+    "feature": "new_customer",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "long_tenure",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "OnlineSecurity_No internet service",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "OnlineSecurity_Yes",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "OnlineBackup_No internet service",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "DeviceProtection_No internet service",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "TechSupport_No internet service",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "StreamingTV_No internet service",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "StreamingMovies_No internet service",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "tenure_group_0-6",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "tenure_group_13-24",
+    "mean": 0.0,
+    "std": 0.0
+  },
+  {
+    "feature": "MultipleLines_No phone service",
+    "mean": -7.86709242865946e-06,
+    "std": 7.268449172513803e-06
+  },
+  {
+    "feature": "security_support_count",
+    "mean": -1.2232065828032823e-05,
+    "std": 0.0005423911449647296
+  },
+  {
+    "feature": "tenure_group_49-72",
+    "mean": -1.9507518485029075e-05,
+    "std": 1.5133655746538008e-05
+  },
+  {
+    "feature": "OnlineSecurity_No",
+    "mean": -0.0001060584340434101,
+    "std": 0.0007841013653788414
+  },
+  {
+    "feature": "TechSupport_No",
+    "mean": -0.00011055970760336376,
+    "std": 0.0004424755340715739
+  },
+  {
+    "feature": "high_monthly_new",
+    "mean": -0.00022436366795330898,
+    "std": 0.00016958126810281596
+  },
+  {
+    "feature": "Contract_Two year",
+    "mean": -0.00047069571370479403,
+    "std": 0.001625411576211933
+  },
+  {
+    "feature": "total_charges_filled",
+    "mean": -0.0007013408378427011,
+    "std": 0.0019378875525008713
+  },
+  {
+    "feature": "InternetService_DSL",
+    "mean": -0.000792612953832128,
+    "std": 0.0009087690570678668
+  },
+  {
+    "feature": "tenure",
+    "mean": -0.0010594094428828305,
+    "std": 0.003656330331091327
+  },
+  {
+    "feature": "contract_tenure",
+    "mean": -0.0011147551402003852,
+    "std": 0.005450475150392113
+  },
+  {
+    "feature": "TotalCharges",
+    "mean": -0.0013885494285052814,
+    "std": 0.002403657022499171
+  },
+  {
+    "feature": "tenure_years",
+    "mean": -0.001452761617299414,
+    "std": 0.0029468149136698003
+  },
+  {
+    "feature": "Contract_Month-to-month",
+    "mean": -0.002044186593493769,
+    "std": 0.005115579185345365
+  }
+]

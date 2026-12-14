@@ -1,0 +1,13 @@
+{
+  "split": "validation only",
+  "note": "production model was fitted on train; validation was not used for its fit",
+  "threshold": 0.46,
+  "accuracy": 0.7888257575757576,
+  "precision": 0.6091954022988506,
+  "recall": 0.5678571428571428,
+  "f1": 0.5878003696857671,
+  "roc_auc": 0.8458923969072164,
+  "pr_auc": 0.643088674143404,
+  "brier": 0.1359119713306427,
+  "log_loss": 0.4174514412879944
+}

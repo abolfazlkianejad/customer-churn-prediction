@@ -1,0 +1,33 @@
+{
+  "dataset": {
+    "sha256": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+    "rows": 7043,
+    "columns": 21
+  },
+  "target": {
+    "positive": 1869,
+    "negative": 5174,
+    "rate": 0.2653698707936959
+  },
+  "missing": {
+    "TotalCharges": 11
+  },
+  "duplicate_rows": 0,
+  "duplicate_ids": 0,
+  "duplicate_feature_vectors": 73,
+  "conflicting_label_groups": 18,
+  "total_charges_vs_tenure_x_monthly_corr": 0.9995598572867936,
+  "feature_count_baseline": 19,
+  "customer_id_excluded": true,
+  "baseline_test_metrics": {
+    "accuracy": 0.793755912961211,
+    "precision": 0.6307053941908713,
+    "recall": 0.5409252669039146,
+    "f1": 0.5823754789272031,
+    "roc_auc": 0.8376128150566827,
+    "average_precision": 0.6636664290840578,
+    "brier_score": 0.13749238617848691,
+    "log_loss": 0.4237773585430311
+  },
+  "baseline_threshold": 0.46
+}

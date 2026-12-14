@@ -1,0 +1,52 @@
+[
+  {
+    "outer_fold": 0,
+    "inner_scores": {
+      "logistic_original": 0.644621362999619,
+      "xgb_c7": 0.6609677774629962
+    },
+    "selected": "xgb_c7",
+    "outer_pr_auc": 0.6639565045530704,
+    "outer_roc_auc": 0.8569789879931389
+  },
+  {
+    "outer_fold": 1,
+    "inner_scores": {
+      "logistic_original": 0.6566462526973329,
+      "xgb_c7": 0.6588619431602645
+    },
+    "selected": "xgb_c7",
+    "outer_pr_auc": 0.6573326213912678,
+    "outer_roc_auc": 0.8485768568970463
+  },
+  {
+    "outer_fold": 2,
+    "inner_scores": {
+      "logistic_original": 0.6505390823547852,
+      "xgb_c7": 0.6648922211750896
+    },
+    "selected": "xgb_c7",
+    "outer_pr_auc": 0.6637099895722942,
+    "outer_roc_auc": 0.8527494981359335
+  },
+  {
+    "outer_fold": 3,
+    "inner_scores": {
+      "logistic_original": 0.6504403732643947,
+      "xgb_c7": 0.6622806264252934
+    },
+    "selected": "xgb_c7",
+    "outer_pr_auc": 0.6915563963915938,
+    "outer_roc_auc": 0.8514839619063974
+  },
+  {
+    "outer_fold": 4,
+    "inner_scores": {
+      "logistic_original": 0.6662260954935826,
+      "xgb_c7": 0.6716792845789364
+    },
+    "selected": "xgb_c7",
+    "outer_pr_auc": 0.6463262389979951,
+    "outer_roc_auc": 0.8385422256566568
+  }
+]

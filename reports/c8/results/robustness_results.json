@@ -1,0 +1,18 @@
+{
+  "numeric_jitter": {
+    "mean_abs_probability_change": 0.003654701169580221,
+    "label_change_rate_at_0_5": 0.00946969696969697
+  },
+  "missingness": {
+    "mean_abs_probability_change": 0.002738389652222395,
+    "label_change_rate_at_0_5": 0.002840909090909091
+  },
+  "unknown_category": {
+    "mean_abs_probability_change": 0.048352956771850586,
+    "label_change_rate_at_0_5": 0.08143939393939394
+  },
+  "extreme_valid": {
+    "mean_abs_probability_change": 0.030612753704190254,
+    "label_change_rate_at_0_5": 0.04071969696969697
+  }
+}

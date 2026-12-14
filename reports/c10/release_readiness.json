@@ -1,0 +1,37 @@
+{
+  "decision": "READY_WITH_LIMITATIONS",
+  "next_phase": "C11 - Streamlit Interactive ML Dashboard",
+  "next_phase_requires_approval": true,
+  "model_status": {
+    "production": "PRODUCTION_MODEL_RETAINED",
+    "winner": "NO CLEAR WINNER",
+    "candidate_approved_for_production": false
+  },
+  "evidence": {
+    "full_test_suite": "360 passed, 1 skipped, 0 failed",
+    "production_bundle_validated": true,
+    "production_artifact_hashes_unchanged": true,
+    "local_api_contract": "PASS",
+    "external_liveness": "PASS (200)",
+    "external_auth_rejection": "PASS (401)",
+    "dashboard_tests": "39 passed"
+  },
+  "limitations": [
+    "No independent external validation; historical test partition previously inspected and not a fresh holdout",
+    "Authenticated external API endpoints not verified",
+    "Render deployment configuration not represented in the repository",
+    "Dashboard dependency pin httpx==0.28.1 differs from local 0.29.0",
+    "No request-rate limiting in the API",
+    "Streamlit dashboard not deployed"
+  ],
+  "c11_prerequisites": [
+    "Confirm public dashboard host and Render API base URL",
+    "Inject SMARTPREDICT_API_KEY server-side on both hosts",
+    "Verify authenticated external /health, /schema, /model/info, /predict, /predict/batch",
+    "Reconcile or install pinned dashboard dependencies",
+    "Configure and verify dashboard deployment",
+    "Add live-API smoke test and cold-start timeout/retry UX",
+    "Label displayed model metrics with protocol and inspected-test status",
+    "Do not add a risk category or rethreshold in the dashboard"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "decision": "PRODUCTION_MODEL_RETAINED",
+  "winner_status": "NO CLEAR WINNER",
+  "production_model": {
+    "name": "xgboost",
+    "bundle": "artifacts/models",
+    "features": 45,
+    "threshold": 0.46,
+    "threshold_source": "validation",
+    "model_sha256_prefix": "92B3F6D6975A",
+    "preprocessor_sha256_prefix": "56166A0A2AC2"
+  },
+  "experimental_candidates": [
+    {
+      "name": "c6_candidate",
+      "family": "xgboost",
+      "features": 66,
+      "threshold": 0.33,
+      "bundles": [
+        "artifacts/c8/candidate_bundle",
+        "artifacts/c9/candidate_bundle"
+      ],
+      "status": "experimental; not production approved"
+    },
+    {
+      "name": "c7_candidate",
+      "family": "xgboost",
+      "features": 74,
+      "threshold": 0.37,
+      "bundles": [
+        "artifacts/c7/candidate_bundle"
+      ],
+      "status": "experimental; not production approved"
+    }
+  ],
+  "development_oof_pr_auc": {
+    "production_equivalent": 0.6645,
+    "c6_candidate": 0.6668,
+    "c7_candidate": 0.6620,
+    "logistic_original": 0.6521
+  },
+  "nested_pr_auc": {
+    "production_equivalent": 0.6643,
+    "c6_candidate": 0.6689,
+    "c7_candidate": 0.6646,
+    "c9_optimized": 0.6654
+  },
+  "nested_paired_delta_vs_production": {
+    "c6_candidate": {"delta_mean": 0.0046, "ci_low": -0.0007, "ci_high": 0.0098},
+    "c7_candidate": {"delta_mean": 0.0003, "ci_low": -0.0042, "ci_high": 0.0057},
+    "c9_optimized": {"delta_mean": 0.0010, "ci_low": -0.0032, "ci_high": 0.0053}
+  },
+  "approved_for_production": false,
+  "approved_for_staged_validation": false,
+  "justification": "All paired nested confidence intervals include zero; no candidate demonstrates statistically defensible superiority over the production-equivalent model. The historical test partition was previously inspected and was not used for any C10 decision."
+}

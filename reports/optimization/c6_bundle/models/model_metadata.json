@@ -1,0 +1,157 @@
+{
+  "schema_version": "2.0",
+  "artifact_bundle_schema_version": "2.0",
+  "experiment": {
+    "name": "c6_advanced_optimization",
+    "seed": 42
+  },
+  "model": {
+    "selected": "xgboost",
+    "parameters": {
+      "n_estimators": 250,
+      "max_depth": 3,
+      "learning_rate": 0.019418429761738,
+      "subsample": 0.65,
+      "colsample_bytree": 0.6,
+      "min_child_weight": 8,
+      "gamma": 0.9500000000000001,
+      "reg_alpha": 0.7000000000000001,
+      "reg_lambda": 3.5
+    },
+    "random_seed": 42
+  },
+  "final_test": {
+    "decision_threshold": 0.33,
+    "metrics": {
+      "accuracy": 0.7880794701986755,
+      "precision": 0.5826086956521739,
+      "recall": 0.7153024911032029,
+      "f1": 0.6421725239616614,
+      "specificity": 0.8144329896907216,
+      "roc_auc": 0.8445536926294163,
+      "pr_auc": 0.6744059552471506,
+      "brier": 0.13541316986083984,
+      "log_loss": 0.4166591167449951
+    }
+  },
+  "decision_threshold": {
+    "selected_threshold": 0.33,
+    "baseline_threshold": 0.46,
+    "source_split": "development_oof"
+  },
+  "dataset": {
+    "name": "ibm_telco_customer_churn",
+    "fingerprint_sha256": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+    "dimensions": {
+      "rows": 7043,
+      "columns": 21
+    }
+  },
+  "features": {
+    "count": 66,
+    "names": [
+      "SeniorCitizen",
+      "tenure",
+      "MonthlyCharges",
+      "TotalCharges",
+      "new_customer",
+      "long_tenure",
+      "tenure_years",
+      "total_charges_filled",
+      "avg_charge_per_tenure",
+      "charge_residual",
+      "contract_rank",
+      "contract_tenure",
+      "paperless_electronic",
+      "n_services",
+      "security_support_count",
+      "streaming_count",
+      "fiber_no_support",
+      "internet_no_security",
+      "household_count",
+      "senior_household",
+      "gender_Female",
+      "gender_Male",
+      "Partner_No",
+      "Partner_Yes",
+      "Dependents_No",
+      "Dependents_Yes",
+      "PhoneService_No",
+      "PhoneService_Yes",
+      "MultipleLines_No",
+      "MultipleLines_No phone service",
+      "MultipleLines_Yes",
+      "InternetService_DSL",
+      "InternetService_Fiber optic",
+      "InternetService_No",
+      "OnlineSecurity_No",
+      "OnlineSecurity_No internet service",
+      "OnlineSecurity_Yes",
+      "OnlineBackup_No",
+      "OnlineBackup_No internet service",
+      "OnlineBackup_Yes",
+      "DeviceProtection_No",
+      "DeviceProtection_No internet service",
+      "DeviceProtection_Yes",
+      "TechSupport_No",
+      "TechSupport_No internet service",
+      "TechSupport_Yes",
+      "StreamingTV_No",
+      "StreamingTV_No internet service",
+      "StreamingTV_Yes",
+      "StreamingMovies_No",
+      "StreamingMovies_No internet service",
+      "StreamingMovies_Yes",
+      "Contract_Month-to-month",
+      "Contract_One year",
+      "Contract_Two year",
+      "PaperlessBilling_No",
+      "PaperlessBilling_Yes",
+      "PaymentMethod_Bank transfer (automatic)",
+      "PaymentMethod_Credit card (automatic)",
+      "PaymentMethod_Electronic check",
+      "PaymentMethod_Mailed check",
+      "tenure_group_0-6",
+      "tenure_group_13-24",
+      "tenure_group_25-48",
+      "tenure_group_49-72",
+      "tenure_group_7-12"
+    ]
+  },
+  "trained_at": "2026-12-11T08:21:21Z",
+  "software_versions": {
+    "python": "3.13.4",
+    "smartpredict": "0.1.0",
+    "numpy": "2.3.5",
+    "pandas": "2.3.0",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.5.3",
+    "matplotlib": "3.10.8",
+    "seaborn": "0.13.2",
+    "xgboost": "3.1.2"
+  },
+  "runtime_contract": {
+    "schema_version": "2.0",
+    "python": "3.13.4",
+    "python_major_minor": "3.13",
+    "critical_versions": {
+      "numpy": "2.3.5",
+      "pandas": "2.3.0",
+      "scikit-learn": "1.9.1",
+      "joblib": "1.5.3",
+      "xgboost": "3.1.2"
+    },
+    "compatibility_rule": "Exact critical package versions and the Python major/minor version must match before serialized artifacts are loaded."
+  },
+  "artifact_integrity": {
+    "schema_version": "2.0",
+    "algorithm": "sha256",
+    "generated_at": "2026-12-11T08:21:21.281030+00:00",
+    "files": {
+      "best_model": "228439f6d6be10249a595ef2a79c07554f51495374d88d3d0af71566233ed7da",
+      "preprocessor": "1b8384a1eacf00facfb5d678d8b7227e5e46dfa75f5b5c61a65cff60e5ec73ae",
+      "comparison": "bbbe046fae159a33e4fe8e1748abbbacc3113a6a553ba464e1eded610ead546b",
+      "final_test": "7d639354e3ec2e386027e58002edc826b5276377dfcf323763654f8be6e5f302"
+    }
+  }
+}

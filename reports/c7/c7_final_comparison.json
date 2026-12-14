@@ -1,0 +1,62 @@
+{
+  "production": {
+    "accuracy": 0.793755912961211,
+    "precision": 0.6307053941908713,
+    "recall": 0.5409252669039146,
+    "f1": 0.5823754789272031,
+    "roc_auc": 0.8376128150566827,
+    "average_precision": 0.6636664290840578,
+    "brier_score": 0.13749238617848691,
+    "log_loss": 0.4237773585430311
+  },
+  "c6_candidate": {
+    "accuracy": 0.7880794701986755,
+    "precision": 0.5826086956521739,
+    "recall": 0.7153024911032029,
+    "f1": 0.6421725239616614,
+    "specificity": 0.8144329896907216,
+    "roc_auc": 0.8445536926294163,
+    "pr_auc": 0.6744059552471506,
+    "brier": 0.13541316986083984,
+    "log_loss": 0.4166591167449951
+  },
+  "c7_candidate": {
+    "accuracy": 0.7947019867549668,
+    "balanced_accuracy": 0.7444073999339619,
+    "precision": 0.608843537414966,
+    "recall": 0.6370106761565836,
+    "f1": 0.6226086956521739,
+    "mcc": 0.48193940038690264,
+    "specificity": 0.8518041237113402,
+    "roc_auc": 0.8470071908133692,
+    "pr_auc": 0.6774176197965566,
+    "brier": 0.13481129705905914,
+    "log_loss": 0.4148973524570465
+  },
+  "c7_threshold": 0.37000000000000005,
+  "dataset_sha256": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+  "selected_model": "xgboost",
+  "best_params": {
+    "learning_rate": 0.017240892195821537,
+    "n_estimators": 200,
+    "max_depth": 4,
+    "subsample": 0.8,
+    "colsample_bytree": 0.75,
+    "min_child_weight": 3,
+    "reg_lambda": 5.0
+  },
+  "feature_groups": [
+    "lifecycle",
+    "financial",
+    "contract",
+    "service",
+    "profile",
+    "c7_interactions"
+  ],
+  "scale_numeric": true,
+  "collapse_no_internet": false,
+  "seed": 42,
+  "cv_folds": 5,
+  "cv_repeats": 2,
+  "test_disclosure": "historical test set previously inspected; used once for confirmation"
+}

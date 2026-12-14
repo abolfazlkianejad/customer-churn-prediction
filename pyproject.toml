@@ -5,14 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "smartpredict"
 version = "0.1.0"
-description = "Production-oriented customer churn prediction system."
+description = "End-to-end customer churn prediction and inference system."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 keywords = ["machine-learning", "churn-prediction", "xgboost", "fastapi"]
 classifiers = [
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Operating System :: OS Independent",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -54,8 +52,8 @@ addopts = "-ra --strict-markers"
 
 [tool.ruff]
 line-length = 88
-target-version = "py311"
-src = ["src", "tests"]
+target-version = "py313"
+src = ["src", "tests", "dashboard"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "D"]
@@ -63,9 +61,9 @@ ignore = ["D203", "D213"]
 # D203/D213 are mutually exclusive with D211/D212; prefer the PEP 257 form.
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.13"
 mypy_path = ["src"]
-packages = ["smartpredict"]
+packages = ["smartpredict", "dashboard"]
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -80,6 +78,7 @@ module = [
   "seaborn.*",
   "shap.*",
   "sklearn.*",
+  "streamlit.*",
   "uvicorn.*",
 ]
 ignore_missing_imports = true

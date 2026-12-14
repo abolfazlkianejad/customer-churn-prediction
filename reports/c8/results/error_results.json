@@ -1,0 +1,37 @@
+{
+  "false_positives": 396,
+  "false_negatives": 759,
+  "high_confidence_wrong": 89,
+  "false_negative": {
+    "n": 759,
+    "median_tenure": 25.0,
+    "median_monthly": 74.65,
+    "contract": {
+      "Month-to-month": 0.7681,
+      "One year": 0.1752,
+      "Two year": 0.0567
+    },
+    "payment": {
+      "Electronic check": 0.4005,
+      "Bank transfer (automatic)": 0.2029,
+      "Mailed check": 0.2029,
+      "Credit card (automatic)": 0.1937
+    },
+    "missing_total_charges": 0
+  },
+  "false_positive": {
+    "n": 396,
+    "median_tenure": 5.0,
+    "median_monthly": 79.9,
+    "contract": {
+      "Month-to-month": 1.0
+    },
+    "payment": {
+      "Electronic check": 0.7146,
+      "Mailed check": 0.1389,
+      "Credit card (automatic)": 0.0859,
+      "Bank transfer (automatic)": 0.0606
+    },
+    "missing_total_charges": 0
+  }
+}

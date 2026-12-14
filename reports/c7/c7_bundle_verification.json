@@ -1,0 +1,11 @@
+{
+  "bundle_loaded": true,
+  "threshold": 0.37000000000000005,
+  "labels": [
+    0,
+    0,
+    0
+  ],
+  "health_status": 200,
+  "prediction_status": 200
+}

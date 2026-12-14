@@ -1,0 +1,225 @@
+{
+  "signature": "ed1550d80b68b7f21bb85b98ae7033cb160ab2e7c72b5190e2e8361746dc4011",
+  "runs": {
+    "production_equivalent": {
+      "folds": [
+        {
+          "repeat": 0,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 0,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 4,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 1,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 4,
+          "n_val": 1197
+        }
+      ],
+      "fit_seconds": 2.776070300000015
+    },
+    "c6_candidate": {
+      "folds": [
+        {
+          "repeat": 0,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 0,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 4,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 1,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 4,
+          "n_val": 1197
+        }
+      ],
+      "fit_seconds": 3.3059407000000647
+    },
+    "c7_candidate": {
+      "folds": [
+        {
+          "repeat": 0,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 0,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 4,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 1,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 4,
+          "n_val": 1197
+        }
+      ],
+      "fit_seconds": 3.5943858999999065
+    },
+    "logistic_original": {
+      "folds": [
+        {
+          "repeat": 0,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 0,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 0,
+          "fold": 4,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 0,
+          "n_val": 1198
+        },
+        {
+          "repeat": 1,
+          "fold": 1,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 2,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 3,
+          "n_val": 1197
+        },
+        {
+          "repeat": 1,
+          "fold": 4,
+          "n_val": 1197
+        }
+      ],
+      "fit_seconds": 1.331077900000082
+    }
+  }
+}

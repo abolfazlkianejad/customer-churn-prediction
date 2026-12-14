@@ -1,0 +1,63 @@
+{
+  "tests": {
+    "full_suite": {"passed": 360, "failed": 0, "skipped": 1, "warnings": 5, "duration_seconds": 61.94},
+    "targeted_api_models_deployment_c6_c9": {"passed": 194, "failed": 0, "skipped": 1},
+    "dashboard": {"passed": 39, "failed": 0},
+    "c9_in_project_venv": {"passed": 13, "failed": 0},
+    "skip_reason": "CatBoost is not installed in the system Python; the test passes in .venv with CatBoost 1.2.10."
+  },
+  "ruff": {
+    "command": "ruff check --no-cache .",
+    "errors": 122,
+    "files_with_errors": [
+      "scripts/c6_experiments.py",
+      "tests/test_c8_statistics.py",
+      "tests/test_c6_features.py",
+      "src/smartpredict/c6_features.py"
+    ],
+    "all_pre_existing_in_untracked_experimental_files": true,
+    "production_modules_clean": true
+  },
+  "compile": {"files": 143, "failed": 0},
+  "bundles": {
+    "production": {"loader_validated": true, "integrity_manifest_matches": true, "features": 45, "threshold": 0.46, "deterministic": true},
+    "deployment_copy": {"loader_validated": true, "integrity_manifest_matches": true, "features": 45, "threshold": 0.46, "deterministic": true},
+    "c7_candidate": {"loader_validated": true, "integrity_manifest_matches": true, "features": 74, "threshold": 0.37, "deterministic": true},
+    "c8_candidate": {"loader_validated": true, "integrity_manifest_matches": true, "features": 66, "threshold": 0.33, "deterministic": true},
+    "c9_candidate": {"loader_validated": true, "integrity_manifest_matches": true, "features": 66, "threshold": 0.33, "deterministic": true}
+  },
+  "api": {
+    "local_testclient_real_bundle": "PASS",
+    "routes_verified": [
+      "/health/live",
+      "/api/v1/health",
+      "/api/v1/schema",
+      "/api/v1/limits",
+      "/api/v1/status",
+      "/api/v1/model/info",
+      "/api/v1/predict",
+      "/api/v1/predict/batch"
+    ],
+    "auth_enforced": true,
+    "label_probability_consistency": true,
+    "external_render": {
+      "health_live_status": 200,
+      "unauthenticated_health_status": 401,
+      "authenticated_endpoints": "NOT VERIFIED"
+    }
+  },
+  "runtime_local_ms_median_p95": {
+    "production_end_to_end_single_row": [6.20, 9.04],
+    "c6_end_to_end_single_row": [15.99, 18.58],
+    "production_warm_load_seconds": 0.043,
+    "c6_warm_load_seconds": 0.040,
+    "cold_start_seconds": [3.704, 3.442, 3.541]
+  },
+  "not_verified": [
+    "Total process memory usage",
+    "Authenticated external API behavior",
+    "Render deployment configuration and logs",
+    "Docker image build/runtime",
+    "Streamlit deployment"
+  ]
+}

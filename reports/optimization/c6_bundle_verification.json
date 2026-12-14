@@ -1,0 +1,17 @@
+{
+  "bundle_loaded": true,
+  "threshold": 0.33,
+  "inference_labels": [
+    0,
+    0,
+    0
+  ],
+  "inference_probabilities": [
+    0.31584885716438293,
+    0.08301766961812973,
+    0.04872365668416023
+  ],
+  "api_health_status": 200,
+  "api_prediction_status": 200,
+  "api_prediction_threshold": 0.33
+}
