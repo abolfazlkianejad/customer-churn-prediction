@@ -20,6 +20,9 @@ from smartpredict.data.schema import DatasetSchema
 from smartpredict.data.splitter import SplitResult, stratified_split
 from smartpredict.data.validation import validate_dataset
 from smartpredict.features.preprocessor import (
+    ENGINEERED_NUMERIC_FEATURES,
+    SERVICE_FEATURE_COLUMNS,
+    add_engineered_features,
     build_preprocessor,
     fit_transform_features,
     prepare_features_frame,
@@ -74,6 +77,8 @@ def test_fit_transform_returns_aligned_arrays(prepared_data: PreparedData) -> No
     assert features.validation.shape[0] == prepared_data.split.validation.shape[0]
     assert features.test.shape[0] == prepared_data.split.test.shape[0]
     assert features.train.shape[1] == len(features.feature_names)
+    for engineered in ENGINEERED_NUMERIC_FEATURES:
+        assert engineered in features.feature_names
     assert not np.isnan(features.train).any()
     assert not np.isnan(features.validation).any()
     assert not np.isnan(features.test).any()
@@ -203,3 +208,239 @@ def test_prepare_features_frame_allows_extra_columns_and_valid_input(
     assert "unexpected_extra" in prepared.columns
     assert prepared["tenure"].dtype == np.float64
     assert prepared["Contract"].dtype == object
+    for engineered in ENGINEERED_NUMERIC_FEATURES:
+        assert engineered in prepared.columns
+
+
+def test_engineered_features_exact_values_and_zero_tenure() -> None:
+    """All five engineered features compute correctly, including tenure == 0."""
+    frame = pd.DataFrame(
+        [
+            {
+                "tenure": 10,
+                "TotalCharges": 550.0,
+                "PhoneService": "Yes",
+                "MultipleLines": "Yes",
+                "InternetService": "Fiber optic",
+                "OnlineSecurity": "Yes",
+                "OnlineBackup": "No",
+                "DeviceProtection": "No",
+                "TechSupport": "Yes",
+                "StreamingTV": "No",
+                "StreamingMovies": "No",
+                "Contract": "Month-to-month",
+                "PaymentMethod": "Electronic check",
+            },
+            {
+                "tenure": 0,
+                "TotalCharges": "",
+                "PhoneService": "No",
+                "MultipleLines": "No phone service",
+                "InternetService": "No",
+                "OnlineSecurity": "No internet service",
+                "OnlineBackup": "No internet service",
+                "DeviceProtection": "No internet service",
+                "TechSupport": "No internet service",
+                "StreamingTV": "No internet service",
+                "StreamingMovies": "No internet service",
+                "Contract": "Two year",
+                "PaymentMethod": "Bank transfer (automatic)",
+            },
+        ]
+    )
+
+    result = add_engineered_features(frame)
+
+    # Row 0: 550 / 10 = 55.0; Fiber optic (1) + Phone + Multiple + Sec + Support = 5
+    assert result.loc[0, "avg_monthly_charge"] == pytest.approx(55.0)
+    assert result.loc[0, "active_services_count"] == pytest.approx(5.0)
+    assert result.loc[0, "is_month_to_month"] == pytest.approx(1.0)
+    assert result.loc[0, "is_electronic_check"] == pytest.approx(1.0)
+    assert result.loc[0, "has_internet_service"] == pytest.approx(1.0)
+
+    # Row 1: zero tenure produces finite 0.0 (no division-by-zero) and 0 services
+    assert np.isfinite(result.loc[1, "avg_monthly_charge"])
+    assert result.loc[1, "avg_monthly_charge"] == pytest.approx(0.0)
+    assert result.loc[1, "active_services_count"] == pytest.approx(0.0)
+    assert result.loc[1, "is_month_to_month"] == pytest.approx(0.0)
+    assert result.loc[1, "is_electronic_check"] == pytest.approx(0.0)
+    assert result.loc[1, "has_internet_service"] == pytest.approx(0.0)
+
+
+def test_engineered_features_handle_missing_and_unexpected_categories(
+    prepared_data: PreparedData,
+) -> None:
+    """Missing values use training median imputation and unseen categories stay safe."""
+    raw = pd.DataFrame(
+        [
+            {
+                "tenure": 12,
+                "TotalCharges": None,
+                "PhoneService": None,
+                "MultipleLines": "UnexpectedLine",
+                "InternetService": "Satellite",
+                "OnlineSecurity": np.nan,
+                "OnlineBackup": "?",
+                "DeviceProtection": "No internet service",
+                "TechSupport": "yes ",
+                "StreamingTV": None,
+                "StreamingMovies": "NO",
+                "Contract": "  UnknownContract  ",
+                "PaymentMethod": None,
+            }
+        ]
+    )
+
+    engineered = add_engineered_features(raw)
+
+    assert np.isnan(engineered.loc[0, "avg_monthly_charge"])
+    assert engineered.loc[0, "active_services_count"] == pytest.approx(1.0)
+    assert engineered.loc[0, "is_month_to_month"] == pytest.approx(0.0)
+    assert engineered.loc[0, "is_electronic_check"] == pytest.approx(0.0)
+    assert engineered.loc[0, "has_internet_service"] == pytest.approx(0.0)
+
+    validation = prepared_data.split.validation.copy()
+    validation.loc[validation.index[0], "TotalCharges"] = np.nan
+    validation.loc[validation.index[0], "tenure"] = 10
+    validation.loc[validation.index[0], "InternetService"] = "Satellite"
+    validation.loc[validation.index[0], "Contract"] = "Unknown"
+    features, preprocessor = fit_transform_features(
+        prepared_data.split.train,
+        validation,
+        prepared_data.split.test,
+        prepared_data.spec,
+        prepared_data.config,
+    )
+    assert not np.isnan(features.validation).any()
+    assert features.validation.shape[1] == len(preprocessor.get_feature_names_out())
+
+
+def test_training_and_inference_preprocessing_are_identical(
+    prepared_data: PreparedData,
+) -> None:
+    """Batch training output matches prepared inference transformation exactly."""
+    features, preprocessor = fit_transform_features(
+        prepared_data.split.train,
+        prepared_data.split.validation,
+        prepared_data.split.test,
+        prepared_data.spec,
+        prepared_data.config,
+    )
+    prepared_test = prepare_features_frame(
+        prepared_data.split.test,
+        prepared_data.spec,
+        include_engineered=True,
+    )
+    via_prepared = preprocessor.transform(prepared_test)
+    via_raw = preprocessor.transform(prepared_data.split.test)
+
+    np.testing.assert_allclose(via_prepared, features.test)
+    np.testing.assert_allclose(via_raw, features.test)
+
+
+def test_legacy_preprocessor_option_preserves_non_engineered_contract(
+    prepared_data: PreparedData,
+) -> None:
+    """Disabling engineered_features reproduces the baseline 45-feature pipeline."""
+    legacy_config = FeatureConfig(engineered_features=False)
+    features, _ = fit_transform_features(
+        prepared_data.split.train,
+        prepared_data.split.validation,
+        prepared_data.split.test,
+        prepared_data.spec,
+        legacy_config,
+    )
+    for engineered in ENGINEERED_NUMERIC_FEATURES:
+        assert engineered not in features.feature_names
+    assert len(features.feature_names) == 45
+
+
+def test_numeric_branch_receives_all_required_categorical_sources(
+    prepared_data: PreparedData,
+) -> None:
+    """ColumnTransformer exposes Contract, Payment, Internet, and services."""
+    preprocessor = build_preprocessor(prepared_data.spec, prepared_data.config)
+    numeric_columns = next(
+        columns
+        for name, _, columns in preprocessor.transformers
+        if name == "numeric"
+    )
+    required_sources = {
+        "tenure",
+        "TotalCharges",
+        "Contract",
+        "PaymentMethod",
+        "InternetService",
+        *SERVICE_FEATURE_COLUMNS,
+    }
+    assert required_sources <= set(numeric_columns)
+
+    no_scale_config = FeatureConfig(scale_numeric=False, engineered_features=True)
+    features, fitted = fit_transform_features(
+        prepared_data.split.train,
+        prepared_data.split.validation,
+        prepared_data.split.test,
+        prepared_data.spec,
+        no_scale_config,
+    )
+    assert len(features.feature_names) == 50
+
+    base_row = prepared_data.split.test.iloc[[0]].copy()
+    base_row["tenure"] = 10
+    base_row["TotalCharges"] = 500.0
+    base_row["Contract"] = "Two year"
+    base_row["PaymentMethod"] = "Mailed check"
+    base_row["InternetService"] = "No"
+    for col in SERVICE_FEATURE_COLUMNS:
+        base_row[col] = (
+            "No phone service"
+            if col == "MultipleLines"
+            else ("No" if col == "PhoneService" else "No internet service")
+        )
+
+    modified_row = base_row.copy()
+    modified_row["Contract"] = "Month-to-month"
+    modified_row["PaymentMethod"] = "Electronic check"
+    modified_row["InternetService"] = "Fiber optic"
+    modified_row["PhoneService"] = "Yes"
+    modified_row["OnlineSecurity"] = "Yes"
+
+    out_base = fitted.transform(base_row)
+    out_mod = fitted.transform(modified_row)
+    idx_map = {name: i for i, name in enumerate(features.feature_names)}
+
+    assert out_base[0, idx_map["is_month_to_month"]] == pytest.approx(0.0)
+    assert out_base[0, idx_map["is_electronic_check"]] == pytest.approx(0.0)
+    assert out_base[0, idx_map["has_internet_service"]] == pytest.approx(0.0)
+    assert out_base[0, idx_map["active_services_count"]] == pytest.approx(0.0)
+
+    assert out_mod[0, idx_map["is_month_to_month"]] == pytest.approx(1.0)
+    assert out_mod[0, idx_map["is_electronic_check"]] == pytest.approx(1.0)
+    assert out_mod[0, idx_map["has_internet_service"]] == pytest.approx(1.0)
+    assert out_mod[0, idx_map["active_services_count"]] == pytest.approx(3.0)
+
+
+def test_avg_monthly_charge_imputer_uses_training_median_only(
+    prepared_data: PreparedData,
+) -> None:
+    """Engineered avg_monthly_charge imputation fits strictly on training rows."""
+    validation = prepared_data.split.validation.copy()
+    validation["tenure"] = 1
+    validation["TotalCharges"] = 9999.0
+
+    _, preprocessor = fit_transform_features(
+        prepared_data.split.train,
+        validation,
+        prepared_data.split.test,
+        prepared_data.spec,
+        prepared_data.config,
+    )
+    numeric_pipeline = preprocessor.named_transformers_["numeric"]
+    imputer = numeric_pipeline.named_steps["imputer"]
+    engineered_names = list(
+        numeric_pipeline.named_steps["engineer"].get_feature_names_out()
+    )
+    avg_idx = engineered_names.index("avg_monthly_charge")
+    train_engineered = add_engineered_features(prepared_data.split.train)
+    expected_train_median = train_engineered["avg_monthly_charge"].median()
+    assert imputer.statistics_[avg_idx] == pytest.approx(expected_train_median)

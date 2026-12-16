@@ -24,6 +24,7 @@ ALLOWED_SEARCH_PARAMETERS: dict[str, tuple[str, ...]] = {
         "gamma",
         "reg_alpha",
         "reg_lambda",
+        "scale_pos_weight",
     ),
     SupportedModel.RANDOM_FOREST.value: (
         "n_estimators",

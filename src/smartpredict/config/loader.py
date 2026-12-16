@@ -779,6 +779,10 @@ def load_training_config(
         handle_unknown=_require_text(
             feature_section.get("handle_unknown"), "features.handle_unknown"
         ),
+        engineered_features=_require_bool(
+            feature_section.get("engineered_features", True),
+            "features.engineered_features",
+        ),
     )
     model_config = ModelConfig(
         name=_require_text(model_section.get("name"), "model.name"),

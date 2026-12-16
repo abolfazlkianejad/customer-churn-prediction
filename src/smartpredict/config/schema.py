@@ -218,6 +218,7 @@ class FeatureConfig:
     categorical_encoding: EncodingStrategy = EncodingStrategy.ONE_HOT
     scale_numeric: bool = True
     handle_unknown: str = "ignore"
+    engineered_features: bool = True
 
 
 @dataclass(frozen=True)

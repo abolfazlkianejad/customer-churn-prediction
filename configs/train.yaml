@@ -54,6 +54,7 @@ features:
   scale_numeric: true
   encode_categorical: one_hot
   handle_unknown: ignore
+  engineered_features: true
 
 # Cross-validation folds and scoring live under `optimization` and `evaluation`.
 # A previously documented `validation` block contained settings that were never
@@ -156,6 +157,11 @@ optimization:
         low: 0.50
         high: 5.00
         step: 0.50
+      scale_pos_weight:
+        type: float
+        low: 1.00
+        high: 4.00
+        step: 0.25
 
     # Available for future experiments; the default workflow optimizes XGBoost.
     random_forest:

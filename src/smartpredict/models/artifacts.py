@@ -122,6 +122,7 @@ def build_validation_report_payload(
                 "categorical_encoding": config.features.categorical_encoding.value,
                 "scale_numeric": config.features.scale_numeric,
                 "handle_unknown": config.features.handle_unknown,
+                "engineered_features": config.features.engineered_features,
             },
             "selection": {
                 "split": "validation",

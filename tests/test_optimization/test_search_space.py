@@ -36,8 +36,18 @@ def test_configured_xgboost_space_is_valid(training_config: TrainingConfig) -> N
         "gamma",
         "reg_alpha",
         "reg_lambda",
+        "scale_pos_weight",
     }
-    assert describe_search_space(space)["learning_rate"]["log"] is True
+    described = describe_search_space(space)
+    assert described["learning_rate"]["log"] is True
+    assert described["scale_pos_weight"] == {
+        "type": "float",
+        "low": 1.0,
+        "high": 4.0,
+        "step": 0.25,
+        "log": False,
+        "choices": [],
+    }
 
 
 def test_unknown_parameter_is_rejected(training_config: TrainingConfig) -> None:
@@ -85,15 +95,37 @@ def test_suggest_parameters_uses_configured_distributions() -> None:
     trial.suggest_categorical.assert_called_once_with("booster", ["gbtree", "dart"])
 
 
+def test_scale_pos_weight_suggestion_respects_step_and_bounds(
+    training_config: TrainingConfig,
+) -> None:
+    """scale_pos_weight is sampled as float [1.0, 4.0] with step 0.25."""
+    full_space = training_config.optimization.search_space[
+        SupportedModel.XGBOOST.value
+    ]
+    space = {"scale_pos_weight": full_space["scale_pos_weight"]}
+    validate_search_space(SupportedModel.XGBOOST, space)
+
+    trial = Mock()
+    trial.suggest_float.return_value = 2.25
+
+    suggested = suggest_parameters(trial, space)
+
+    assert suggested == {"scale_pos_weight": 2.25}
+    trial.suggest_float.assert_called_once_with(
+        "scale_pos_weight", low=1.0, high=4.0, step=0.25
+    )
+
+
 def test_merge_parameters_keeps_fixed_baseline_settings() -> None:
     """Only suggested parameters override the deployed baseline settings."""
     merged = merge_parameters(
         {"objective": "binary:logistic", "max_depth": 4},
-        {"max_depth": 6, "learning_rate": 0.05},
+        {"max_depth": 6, "learning_rate": 0.05, "scale_pos_weight": 2.5},
     )
 
     assert merged == {
         "objective": "binary:logistic",
         "max_depth": 6,
         "learning_rate": 0.05,
+        "scale_pos_weight": 2.5,
     }
